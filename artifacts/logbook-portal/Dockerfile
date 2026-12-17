@@ -13,6 +13,9 @@ RUN pnpm install --frozen-lockfile --filter "@workspace/logbook-portal..." \
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 LABEL org.opencontainers.image.title="drivevault-portal" \
       org.opencontainers.image.source="https://github.com/codeswindler/drivevault"
+# Pick up Alpine security fixes published after the base image was built.
+USER root
+RUN apk upgrade --no-cache
 COPY --chown=nginx:nginx artifacts/logbook-portal/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build --chown=nginx:nginx /src/artifacts/logbook-portal/dist/public /usr/share/nginx/html
 ENV API_UPSTREAM=http://drivevault-api:8080

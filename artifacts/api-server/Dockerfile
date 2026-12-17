@@ -21,7 +21,7 @@ WORKDIR /src/lib/db
 USER 1000:1000
 CMD ["node", "./node_modules/drizzle-kit/bin.cjs", "push", "--config", "./drizzle.config.ts", "--force"]
 
-FROM gcr.io/distroless/nodejs24-debian12:nonroot
+FROM gcr.io/distroless/nodejs24-debian13:nonroot
 LABEL org.opencontainers.image.title="drivevault-api" \
       org.opencontainers.image.source="https://github.com/codeswindler/drivevault"
 WORKDIR /app

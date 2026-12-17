@@ -10,7 +10,7 @@ pipeline {
     disableConcurrentBuilds(abortPrevious: true)
   }
   environment {
-    TRIVY_IMAGE    = 'aquasec/trivy:0.69.3'   // pre-dates the March 2026 compromise; bump deliberately
+    TRIVY_IMAGE    = 'aquasec/trivy:0.77.0'   // released after the March 2026 compromise was cleaned up; bump deliberately
     GITLEAKS_IMAGE = 'ghcr.io/gitleaks/gitleaks:v8.30.1'
     TF_IMAGE       = 'hashicorp/terraform:1.17.3'
     HELM_IMAGE     = 'alpine/helm:3'

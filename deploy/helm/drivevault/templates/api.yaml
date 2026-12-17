@@ -31,8 +31,10 @@ spec:
           image: {{ include "drivevault.image" (dict "root" . "image" .Values.api.migrateImage) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
-            {{- include "drivevault.containerSecurity" . | nindent 12 }}
-            readOnlyRootFilesystem: false   # drizzle-kit compiles its TypeScript config to a temp file
+            # drizzle-kit compiles its TypeScript config to a temp file, so this one container
+            # needs a writable root filesystem; everything else stays read-only.
+            {{- $sc := include "drivevault.containerSecurity" . | fromYaml }}
+            {{- toYaml (mergeOverwrite $sc (dict "readOnlyRootFilesystem" false)) | nindent 12 }}
           env:
             {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_USER" "key" "DATABASE_USER") | nindent 12 }}
             {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_PASSWORD" "key" "DATABASE_PASSWORD") | nindent 12 }}
