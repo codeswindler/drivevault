@@ -1,0 +1,66 @@
+{{- $name := "drivevault-notification-service" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 8 }}
+        app.kubernetes.io/component: worker
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "drivevault.podSecurity" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "drivevault.image" (dict "root" . "image" .Values.worker.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "drivevault.containerSecurity" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: {{ .Values.worker.port }} }
+          env:
+            - { name: NOTIFICATIONS_DB_URL, value: "jdbc:postgresql://{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}" }
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "NOTIFICATIONS_DB_USER" "key" "DATABASE_USER") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "NOTIFICATIONS_DB_PASSWORD" "key" "DATABASE_PASSWORD") | nindent 12 }}
+            - { name: RABBITMQ_HOST, value: {{ .Values.rabbitmq.host | quote }} }
+            - { name: RABBITMQ_PORT, value: {{ .Values.rabbitmq.port | quote }} }
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "RABBITMQ_USER" "key" "RABBITMQ_USER") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "RABBITMQ_PASSWORD" "key" "RABBITMQ_PASSWORD") | nindent 12 }}
+            - { name: NOTIFICATIONS_BIND_ADDRESS, value: "0.0.0.0" }
+            - { name: NOTIFICATIONS_INSPECTION_ENABLED, value: {{ .Values.worker.inspectionEnabled | quote }} }
+            - { name: OAUTH2_ISSUER_URI, value: {{ .Values.worker.oauth2IssuerUri | quote }} }
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 15
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 3
+            failureThreshold: 80
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 4 }}
+  ports:
+    - { name: http, port: 8090, targetPort: http }

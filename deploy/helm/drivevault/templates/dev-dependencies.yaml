@@ -1,0 +1,151 @@
+{{- if .Values.devDependencies.enabled }}
+# Single-replica PostgreSQL, RabbitMQ and Redis for a LOCAL cluster only: ephemeral
+# storage, development credentials. Use managed services in any real environment.
+{{- $secret := include "drivevault.secretName" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: drivevault-postgres
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+    app.kubernetes.io/name: drivevault-postgres
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" "drivevault-postgres" "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "drivevault.selector" (dict "name" "drivevault-postgres" "root" .) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70        # "postgres" in the alpine image
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: {{ .Values.devDependencies.postgresImage }}
+          securityContext: {{- include "drivevault.containerSecurity" . | nindent 12 }}
+          env:
+            - { name: POSTGRES_DB, value: {{ .Values.database.name | quote }} }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: DATABASE_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: DATABASE_PASSWORD } }
+          ports: [{ name: pg, containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""] }
+            periodSeconds: 5
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: drivevault-postgres }
+spec:
+  selector: {{- include "drivevault.selector" (dict "name" "drivevault-postgres" "root" .) | nindent 4 }}
+  ports: [{ name: pg, port: 5432, targetPort: pg }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: drivevault-rabbitmq
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+    app.kubernetes.io/name: drivevault-rabbitmq
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" "drivevault-rabbitmq" "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "drivevault.selector" (dict "name" "drivevault-rabbitmq" "root" .) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999       # "rabbitmq" in the official image
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: rabbitmq
+          image: {{ .Values.devDependencies.rabbitmqImage }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: RABBITMQ_USER } }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: RABBITMQ_PASSWORD } }
+          ports: [{ name: amqp, containerPort: 5672 }]
+          readinessProbe:
+            exec: { command: ["rabbitmq-diagnostics", "-q", "ping"] }
+            periodSeconds: 10
+            timeoutSeconds: 8
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/rabbitmq }
+      volumes:
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: drivevault-rabbitmq }
+spec:
+  selector: {{- include "drivevault.selector" (dict "name" "drivevault-rabbitmq" "root" .) | nindent 4 }}
+  ports: [{ name: amqp, port: 5672, targetPort: amqp }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: drivevault-redis
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+    app.kubernetes.io/name: drivevault-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" "drivevault-redis" "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "drivevault.selector" (dict "name" "drivevault-redis" "root" .) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: {{ .Values.devDependencies.redisImage }}
+          securityContext: {{- include "drivevault.containerSecurity" . | nindent 12 }}
+          command: ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\" --save '' --appendonly no"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: REDIS_PASSWORD } }
+          ports: [{ name: redis, containerPort: 6379 }]
+          readinessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 5
+          resources: { requests: { cpu: 25m, memory: 32Mi }, limits: { memory: 128Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: drivevault-redis }
+spec:
+  selector: {{- include "drivevault.selector" (dict "name" "drivevault-redis" "root" .) | nindent 4 }}
+  ports: [{ name: redis, port: 6379, targetPort: redis }]
+{{- end }}

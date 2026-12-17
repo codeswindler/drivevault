@@ -1,0 +1,23 @@
+# Keep build contexts small and free of secrets and local state.
+**/node_modules
+**/dist
+**/target
+**/.tsbuildinfo
+**/*.log
+.git
+.env
+.env.*
+!.env.example
+.claude
+.agents
+.config
+.cursor
+attached_assets
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+PROJECT_MEMORY.md
+ops/rabbitmq/certs
+deploy
+infra
+services

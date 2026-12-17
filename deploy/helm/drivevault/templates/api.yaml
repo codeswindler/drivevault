@@ -1,0 +1,122 @@
+{{- $name := "drivevault-api" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/component: api
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 8 }}
+        app.kubernetes.io/component: api
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "drivevault.podSecurity" . | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        # Applies the schema (drizzle-kit push) before the API starts; idempotent.
+        - name: migrate
+          image: {{ include "drivevault.image" (dict "root" . "image" .Values.api.migrateImage) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "drivevault.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: false   # drizzle-kit compiles its TypeScript config to a temp file
+          env:
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_USER" "key" "DATABASE_USER") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_PASSWORD" "key" "DATABASE_PASSWORD") | nindent 12 }}
+            - name: DATABASE_URL
+              value: "postgres://$(DATABASE_USER):$(DATABASE_PASSWORD)@{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+      containers:
+        - name: api
+          image: {{ include "drivevault.image" (dict "root" . "image" .Values.api.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "drivevault.containerSecurity" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: {{ .Values.api.port }} }
+          env:
+            - { name: PORT, value: {{ .Values.api.port | quote }} }
+            {{- range $k, $v := .Values.api.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_USER" "key" "DATABASE_USER") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_PASSWORD" "key" "DATABASE_PASSWORD") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "RABBITMQ_USER" "key" "RABBITMQ_USER") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "RABBITMQ_PASSWORD" "key" "RABBITMQ_PASSWORD") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "REDIS_PASSWORD" "key" "REDIS_PASSWORD") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "SECRETS_KEY" "key" "SECRETS_KEY") | nindent 12 }}
+            {{- include "drivevault.secretEnv" (dict "root" . "env" "METRICS_TOKEN" "key" "METRICS_TOKEN") | nindent 12 }}
+            - name: DATABASE_URL
+              value: "postgres://$(DATABASE_USER):$(DATABASE_PASSWORD)@{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"
+            - name: RABBITMQ_URL
+              value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@{{ .Values.rabbitmq.host }}:{{ .Values.rabbitmq.port }}"
+            - name: REDIS_URL
+              value: "redis://:$(REDIS_PASSWORD)@{{ .Values.redis.host }}:{{ .Values.redis.port }}"
+          readinessProbe:
+            httpGet: { path: /api/healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            failureThreshold: 4
+          startupProbe:
+            httpGet: { path: /api/healthz, port: http }
+            periodSeconds: 3
+            failureThreshold: 60
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 6 }}
+{{- if .Values.api.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ .Values.api.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.api.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ .Values.api.autoscaling.targetCPUUtilizationPercentage }} }
+{{- end }}

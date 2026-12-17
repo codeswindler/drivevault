@@ -9,7 +9,10 @@ import { metricsEndpoint, observeRequests } from "./lib/telemetry";
 
 const app: Express = express();
 
-app.set("trust proxy", "loopback");
+// Which proxies may set X-Forwarded-For (so req.ip is the real client for audit trails and
+// rate limits). Default: only a proxy on this machine. Behind the portal's nginx in
+// Kubernetes set TRUST_PROXY="loopback,uniquelocal" (private cluster addresses).
+app.set("trust proxy", (process.env["TRUST_PROXY"] ?? "loopback").split(",").map((s) => s.trim()).filter(Boolean));
 app.disable("x-powered-by");
 
 app.use(observeRequests);

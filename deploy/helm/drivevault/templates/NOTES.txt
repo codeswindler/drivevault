@@ -1,0 +1,11 @@
+DriveVault is installing.
+
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/drivevault-api
+  kubectl -n {{ .Release.Namespace }} port-forward svc/drivevault-portal 8088:80
+  open http://localhost:8088
+
+{{- if .Values.devDependencies.enabled }}
+
+Development dependencies (PostgreSQL, RabbitMQ, Redis) are running inside the release with
+ephemeral storage and development credentials. Do not use this configuration in production.
+{{- end }}

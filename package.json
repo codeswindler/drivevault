@@ -29,6 +29,7 @@
     "obs:down": "docker compose -f docker-compose.dev.yml --profile observability stop"
   },
   "private": true,
+  "packageManager": "pnpm@10.32.1",
   "dependencies": {
     "@replit/connectors-sdk": "^0.7.0"
   },

@@ -1,0 +1,89 @@
+# Default values for a LOCAL cluster (k3s / kind / Docker Desktop). For a real environment
+# use managed PostgreSQL, RabbitMQ and Redis, set devDependencies.enabled=false, and supply
+# secrets through existingSecret (e.g. External Secrets Operator), never through values.
+
+image:
+  registry: ""            # e.g. ghcr.io/codeswindler/  (trailing slash)
+  tag: dev
+  pullPolicy: IfNotPresent
+
+api:
+  replicas: 2
+  image: drivevault/api
+  migrateImage: drivevault/api-migrate
+  port: 8080
+  env:
+    NODE_ENV: production
+    SEED_DEMO: "true"               # demo data on an empty database; "false" in production
+    API_DOCS_ENABLED: "true"
+    TRUST_PROXY: "loopback,uniquelocal"   # trust the portal's nginx inside the cluster
+    OUTBOX_POLL_MS: "1000"
+    LOG_LEVEL: info
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+portal:
+  replicas: 2
+  image: drivevault/portal
+  port: 8080
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+worker:
+  replicas: 1
+  image: drivevault/notification-service
+  port: 8090
+  inspectionEnabled: false
+  oauth2IssuerUri: ""               # e.g. https://id.example.com/realms/drivevault
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 768Mi }
+
+# Connection settings. Hostnames default to the dev dependencies below.
+database:
+  host: drivevault-postgres
+  port: 5432
+  name: drivevault
+rabbitmq:
+  host: drivevault-rabbitmq
+  port: 5672
+redis:
+  host: drivevault-redis
+  port: 6379
+
+# Secrets: either name an existing Secret with the keys below, or (local only) let the
+# chart create one from devSecrets.
+existingSecret: ""
+#   keys: DATABASE_USER, DATABASE_PASSWORD, RABBITMQ_USER, RABBITMQ_PASSWORD,
+#         REDIS_PASSWORD, SECRETS_KEY, METRICS_TOKEN
+devSecrets:
+  DATABASE_USER: drivevault
+  DATABASE_PASSWORD: drivevault-dev-only
+  RABBITMQ_USER: drivevault
+  RABBITMQ_PASSWORD: drivevault-dev-only
+  REDIS_PASSWORD: drivevault-dev-only
+  SECRETS_KEY: development-only-secrets-key
+  METRICS_TOKEN: dev-metrics-token
+
+# Single-node PostgreSQL, RabbitMQ and Redis for a local cluster. Not for production.
+devDependencies:
+  enabled: true
+  postgresImage: postgres:17-alpine
+  rabbitmqImage: rabbitmq:4-management
+  redisImage: redis:8-alpine
+
+networkPolicy:
+  enabled: true
+
+ingress:
+  enabled: false
+  className: ""
+  host: drivevault.local
+  tls: []

@@ -1,0 +1,64 @@
+{{- $name := "drivevault-portal" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/component: portal
+spec:
+  replicas: {{ .Values.portal.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 8 }}
+        app.kubernetes.io/component: portal
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "drivevault.podSecurity" . | nindent 8 }}
+      containers:
+        - name: portal
+          image: {{ include "drivevault.image" (dict "root" . "image" .Values.portal.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "drivevault.containerSecurity" . | nindent 12 }}
+          env:
+            - { name: API_UPSTREAM, value: "http://drivevault-api:8080" }
+          ports:
+            - { name: http, containerPort: {{ .Values.portal.port }} }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 15
+          resources: {{- toYaml .Values.portal.resources | nindent 12 }}
+          volumeMounts:
+            # nginx writes its rendered config, pid and temp files here; the image stays read-only.
+            - { name: nginx-conf, mountPath: /etc/nginx/conf.d }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: nginx-conf
+          emptyDir: { sizeLimit: 1Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "drivevault.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "drivevault.selector" (dict "name" $name "root" .) | nindent 6 }}

@@ -1,0 +1,31 @@
+# helm test: the API answers through its Service, and the portal serves the app.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: drivevault-smoke-test
+  labels:
+    app.kubernetes.io/component: helm-test
+    app.kubernetes.io/instance: {{ .Release.Name }}-test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: smoke
+      image: busybox:1.37
+      securityContext: {{- include "drivevault.containerSecurity" . | nindent 8 }}
+      command:
+        - sh
+        - -c
+        - |
+          # Network policies can take a few seconds to admit a new pod: retry for up to 60s.
+          for i in $(seq 1 30); do wget -T 3 -qO- http://drivevault-api:8080/api/healthz && break; sleep 2; done
+          wget -T 5 -qO- http://drivevault-api:8080/api/healthz | grep -q '"ok"'
+          wget -T 5 -qO- http://drivevault-portal/ | grep -q '<div id="root">'
+          echo smoke-ok
