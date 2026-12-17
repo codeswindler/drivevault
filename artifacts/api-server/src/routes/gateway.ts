@@ -28,8 +28,28 @@ import {
 import { HttpError, badRequest, forbidden, idParam } from "../lib/http";
 import { logger } from "../lib/logger";
 import { encryptSecret } from "../lib/secrets";
+import { rateLimit } from "../lib/rate-limit";
 
 const router: IRouter = Router();
+
+// At most a few M-Pesa prompts per person per 10 minutes: each one rings a phone.
+// Only prompts actually sent count, so a refused amount does not use up the allowance.
+const stkLimit = rateLimit({
+  name: "stk",
+  limit: Number(process.env["STK_RATE_LIMIT"] ?? 5),
+  windowMs: 10 * 60_000,
+  key: (req) => `user-${req.user?.id ?? req.ip}`,
+  count: "success",
+  message: "Too many M-Pesa prompts in a short time. Wait a few minutes before sending another.",
+});
+
+// Safaricom callbacks: generous, but caps a flood against a leaked callback URL.
+const hookLimit = rateLimit({
+  name: "hooks",
+  limit: Number(process.env["HOOK_RATE_LIMIT"] ?? 600),
+  windowMs: 60_000,
+  message: "Too many requests",
+});
 
 /* ------------------------------------------------------------ owner: connection settings */
 
@@ -167,7 +187,7 @@ router.get("/me/pay-options", requireBorrower, async (req, res) => {
   res.json(await payOptions(actor(req).customerId!));
 });
 
-router.post("/me/stk", requireBorrower, async (req, res) => {
+router.post("/me/stk", requireBorrower, stkLimit, async (req, res) => {
   const me = actor(req);
   const loanId = Number(req.body?.loanId);
   const opts = await payOptions(me.customerId!);
@@ -184,7 +204,7 @@ router.get("/me/stk/:id", requireBorrower, async (req, res) => {
 
 /* ------------------------------------------------------------ staff: prompt from a loan, and money that needs a person */
 
-router.post("/loans/:id/stk", requirePermission("payments.record"), async (req, res) => {
+router.post("/loans/:id/stk", requirePermission("payments.record"), stkLimit, async (req, res) => {
   const me = actor(req);
   const { request, loanNumber } = await startStk({ loanId: idParam(req), amount: Number(req.body?.amount), phone: String(req.body?.phone ?? ""), channel: "staff", requestedBy: me });
   res.status(201).json(formatStk(request, loanNumber));
@@ -224,9 +244,9 @@ const hook = (fn: (body: any) => Promise<unknown>, reply: (r: any) => unknown) =
     }
   };
 
-router.post("/hooks/pay/:token/stk", hook(handleStkCallback, () => ({ ResultCode: 0, ResultDesc: "Accepted" })));
-router.post("/hooks/pay/:token/validate", hook(handleC2BValidation, (r) => r));
-router.post("/hooks/pay/:token/confirm", hook(handleC2BConfirmation, () => ({ ResultCode: 0, ResultDesc: "Confirmation received successfully" })));
+router.post("/hooks/pay/:token/stk", hookLimit, hook(handleStkCallback, () => ({ ResultCode: 0, ResultDesc: "Accepted" })));
+router.post("/hooks/pay/:token/validate", hookLimit, hook(handleC2BValidation, (r) => r));
+router.post("/hooks/pay/:token/confirm", hookLimit, hook(handleC2BConfirmation, () => ({ ResultCode: 0, ResultDesc: "Confirmation received successfully" })));
 
 export default router;
 

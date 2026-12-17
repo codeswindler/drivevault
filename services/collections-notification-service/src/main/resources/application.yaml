@@ -80,6 +80,10 @@ notifications:
   # Read-only job listing at /internal/notification-jobs. Off unless explicitly enabled
   # (the local dev script enables it); the server binds to 127.0.0.1 by default.
   inspection-enabled: ${NOTIFICATIONS_INSPECTION_ENABLED:false}
+  security:
+    # OIDC issuer for bearer tokens on /internal/** (e.g. http://localhost:8180/realms/drivevault).
+    # Unset: /internal/** is closed to everyone.
+    issuer-uri: ${OAUTH2_ISSUER_URI:}
   exchange: drivevault.events
   queue: notifications.loan-events
   dead-letter-exchange: drivevault.events.dlx

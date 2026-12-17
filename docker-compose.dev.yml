@@ -27,6 +27,36 @@ services:
       timeout: 5s
       retries: 20
 
+  # Shared rate-limit counters for the API (REDIS_URL). Local development only:
+  # nothing is persisted and the password is a development placeholder.
+  redis:
+    image: redis:8-alpine
+    container_name: logbook-loans-redis
+    command: ["redis-server", "--requirepass", "${REDIS_DEV_PASSWORD:-drivevault-dev-only}", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_DEV_PASSWORD:-drivevault-dev-only}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ---- Identity (pnpm run auth:up): OAuth2/OIDC issuer for service-to-service JWTs. ----
+  # Imports ops/keycloak/drivevault-realm.json. Dev mode with development-only secrets.
+  keycloak:
+    profiles: ["auth"]
+    image: quay.io/keycloak/keycloak:26.4
+    container_name: logbook-loans-keycloak
+    command: ["start-dev", "--import-realm", "--http-port=8180", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_DEV_ADMIN_PASSWORD:-drivevault-dev-only}
+      KC_HOSTNAME: http://localhost:8180
+    volumes:
+      - ./ops/keycloak/drivevault-realm.json:/opt/keycloak/data/import/drivevault-realm.json:ro
+    ports:
+      - "127.0.0.1:8180:8180"     # http://localhost:8180 (admin console)
+
   # ---- Observability (pnpm run obs:up). All bound to 127.0.0.1. ----
   jaeger:
     profiles: ["observability"]

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import amqp, { type ChannelModel, type ConfirmChannel } from "amqplib";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { db, outboxEventsTable } from "@workspace/db";
@@ -48,10 +49,20 @@ function backoffMs(attempts: number) {
   return Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.min(attempts, 12));
 }
 
+/**
+ * TLS for amqps:// URLs. RABBITMQ_CA_FILE adds a private CA (e.g. the local dev CA from
+ * scripts/dev-certs.mjs); certificates are always verified, never skipped.
+ */
+function tlsOptions(url: string) {
+  if (!url.startsWith("amqps://")) return {};
+  const caFile = process.env["RABBITMQ_CA_FILE"];
+  return { ca: caFile ? [readFileSync(caFile)] : undefined, minVersion: "TLSv1.2" as const, servername: new URL(url).hostname };
+}
+
 async function connect() {
   const url = brokerUrl();
   if (!url) return;
-  const conn = await amqp.connect(url, { clientProperties: { connection_name: "drivevault-api-outbox-relay" } });
+  const conn = await amqp.connect(url, { clientProperties: { connection_name: "drivevault-api-outbox-relay" }, ...tlsOptions(url) });
   const ch = await conn.createConfirmChannel();
   await ch.assertExchange(EXCHANGE, "topic", { durable: true });
   ch.on("return", (msg) => {

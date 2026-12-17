@@ -32,7 +32,11 @@ function fromRabbitUrl() {
   if (!env.RABBITMQ_URL || env.RABBITMQ_HOST) return;
   const u = new URL(env.RABBITMQ_URL);
   env.RABBITMQ_HOST = u.hostname;
-  env.RABBITMQ_PORT = u.port || "5672";
+  const tls = u.protocol === "amqps:";
+  env.RABBITMQ_PORT = u.port || (tls ? "5671" : "5672");
+  // amqps:// switches the worker to its "tls" profile (verifies the broker certificate
+  // against RABBITMQ_CA_FILE).
+  if (tls && !/\btls\b/.test(env.SPRING_PROFILES_ACTIVE ?? "")) env.SPRING_PROFILES_ACTIVE = [env.SPRING_PROFILES_ACTIVE, "tls"].filter(Boolean).join(",");
   if (u.username) env.RABBITMQ_USER = decodeURIComponent(u.username);
   if (u.password) env.RABBITMQ_PASSWORD = decodeURIComponent(u.password);
   const vhost = decodeURIComponent(u.pathname.replace(/^\//, ""));

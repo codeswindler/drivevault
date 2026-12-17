@@ -76,3 +76,6 @@ PROJECT_MEMORY.md
 
 # Chat attachments from the original Replit export
 attached_assets/
+
+# Local development TLS material (scripts/dev-certs.mjs)
+ops/rabbitmq/certs/

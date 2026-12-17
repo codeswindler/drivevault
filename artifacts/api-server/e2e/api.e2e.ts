@@ -78,6 +78,17 @@ test("unauthenticated requests are refused", async () => {
   assert.equal((await anon.post("/payments", { loanId: 1, amount: 1, paymentMethod: "cash" })).status, 401);
 });
 
+test("sign-in: repeated wrong passwords lock that email for this connection, with rate-limit headers", async () => {
+  const email = `lockout-${uniq}@example.test`;
+  for (let i = 0; i < 5; i++) assert.equal((await anon.post("/auth/login", { email, password: "wrong-password-1" })).status, 401);
+  const res = await fetch(`${API}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "wrong-password-1" }) });
+  assert.equal(res.status, 429);
+  assert.match(((await res.json()) as { error: string }).error, /Too many failed attempts/);
+  assert.ok(res.headers.get("ratelimit-limit"), "per-address limit header present");
+  // A different account from the same connection is not locked out.
+  assert.equal((await anon.post("/auth/login", { email: `other-${email}`, password: "wrong-password-1" })).status, 401);
+});
+
 test("repayment behaviour is worked out from real payments; new applicants get a completion %", async () => {
   const list = (await officer.get("/customers")).data as Array<{ fullName: string; repayment: { score: number | null; verdict: string; onTimeRate: number | null; loans: { percentRepaid: number }[] }; application: { percent: number; stepsTotal: number } }>;
   const by = (n: string) => list.find((c) => c.fullName === n)!;

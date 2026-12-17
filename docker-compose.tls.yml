@@ -1,0 +1,10 @@
+# Overlay: run the local RabbitMQ with TLS only (pnpm run events:up:tls).
+#   docker compose -f docker-compose.dev.yml -f docker-compose.tls.yml up -d rabbitmq
+# Certificates come from `node scripts/dev-certs.mjs` (gitignored, development only).
+services:
+  rabbitmq:
+    volumes:
+      - ./ops/rabbitmq/rabbitmq-tls.conf:/etc/rabbitmq/conf.d/90-tls.conf:ro
+      - ./ops/rabbitmq/certs:/etc/rabbitmq/certs:ro
+    ports:
+      - "127.0.0.1:5671:5671"     # AMQPS

@@ -138,6 +138,23 @@ pnpm run events:down    # stop RabbitMQ
 
 They carry identifiers and amounts only. The service README has the full contract.
 
+## Observability
+
+`pnpm run obs:up` starts Jaeger, Prometheus and Grafana (all on 127.0.0.1).
+
+- Traces: set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` for the API and `TRACING_EXPORT_ENABLED=true` for the worker. One payment shows as a single trace in Jaeger (http://localhost:16686): the API request, the outbox publish and the worker's consume, joined by the W3C `traceparent` stored with each outbox event. Every response carries `X-Trace-Id`, and both services write the trace ID on every log line (`LOG_FORMAT`, ECS JSON by default in the worker).
+- Metrics: the API serves Prometheus metrics at `/api/metrics` only when `METRICS_TOKEN` is set, and only to `Authorization: Bearer <token>` (the local Prometheus config uses the placeholder `dev-metrics-token`). The worker serves `/actuator/prometheus`. Prometheus: http://localhost:9090, with alert rules for a growing outbox backlog, dead letters and API errors (`ops/prometheus/alerts.yml`).
+- Dashboard: Grafana at http://localhost:3000, "DriveVault: API, outbox and notifications".
+
+## Security controls
+
+- **Rate limits (Redis).** `REDIS_URL` makes limits shared by every API instance: failed sign-ins per connection (`LOGIN_FAILURE_LIMIT`, 30 per 15 min), the per-account lockout (5 failures, 15 min), M-Pesa prompts per person (`STK_RATE_LIMIT`, 5 sent per 10 min) and Safaricom callbacks per address (`HOOK_RATE_LIMIT`, 600 a minute). Successful sign-ins never count, so a branch behind one internet connection is not blocked. If Redis is unreachable, limits fall back to each process's memory and requests still succeed (`rate_limit_store_fallbacks_total`). `pnpm run redis:up` starts a local Redis.
+- **OAuth2 / JWT (Keycloak) for the worker.** `pnpm run auth:up` starts Keycloak on http://localhost:8180 with the `drivevault` realm from `ops/keycloak/drivevault-realm.json`. With `OAUTH2_ISSUER_URI=http://localhost:8180/realms/drivevault`, the worker's `/internal/**` endpoints need a bearer token carrying the realm role `notifications-reader`: no token or a bad token gets 401, the wrong role 403. Without an issuer, `/internal/**` is closed to everyone. Get a development token with the `drivevault-ops` client (client-credentials grant, development-only secret in the realm file).
+- **TLS to RabbitMQ.** `pnpm run events:up:tls` creates a throwaway local CA and server certificate (`scripts/dev-certs.mjs`, written to the gitignored `ops/rabbitmq/certs/`) and restarts RabbitMQ with TLS only on 5671 (plain AMQP off). Point the API at `amqps://...@localhost:5671` with `RABBITMQ_CA_FILE=ops/rabbitmq/certs/ca.pem`; `pnpm run dev:worker` switches the worker to its `tls` profile for `amqps://` URLs. Both sides verify the certificate and host name (TLS 1.2+, TLS 1.3 negotiated locally).
+- The main API already enforces sessions, staff permissions, audit logging, CSRF-safe JSON writes and security headers; none of that moved.
+
+These are development settings. A production broker, Redis and identity provider need managed secrets, real certificates and network isolation.
+
 ## Money rules
 
 - Whole shillings only. Reducing-balance installments; the last installment absorbs rounding.

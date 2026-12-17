@@ -1,3 +1,4 @@
+import { limiterStore } from "./rate-limit";
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
@@ -194,31 +195,21 @@ export function actor(req: Request): AuthUser {
 
 const MAX_FAILURES = 5;
 const LOCK_MS = 15 * 60_000;
-const failures = new Map<string, { count: number; windowEnd: number; lockedUntil: number }>();
 
-/** Minutes left on a lock, or 0 when sign-in is allowed. */
-export function loginLockedFor(key: string): number {
-  const f = failures.get(key);
-  if (!f || f.lockedUntil <= Date.now()) return 0;
-  return Math.ceil((f.lockedUntil - Date.now()) / 60_000);
+// Failed sign-ins per address+email live in the shared rate-limit store (Redis when
+// configured), so a lockout holds across API instances and restarts.
+const failKey = (key: string) => `login-fail:${key}`;
+
+/** Minutes left on a lockout, or 0. */
+export async function loginLockedFor(key: string): Promise<number> {
+  const f = await limiterStore.peek(failKey(key));
+  return f.count >= MAX_FAILURES ? Math.max(1, Math.ceil(f.resetMs / 60_000)) : 0;
 }
 
-export function recordLoginFailure(key: string) {
-  const now = Date.now();
-  const f = failures.get(key);
-  const count = (f && f.windowEnd > now ? f.count : 0) + 1;
-  failures.set(key, {
-    count,
-    windowEnd: now + LOCK_MS,
-    lockedUntil: count >= MAX_FAILURES ? now + LOCK_MS : 0,
-  });
+export async function recordLoginFailure(key: string) {
+  await limiterStore.hit(failKey(key), LOCK_MS);
 }
 
-export function clearLoginFailures(key: string) {
-  failures.delete(key);
-}
-
-/** Only for tests. */
-export function resetLoginFailures() {
-  failures.clear();
+export async function clearLoginFailures(key: string) {
+  await limiterStore.clear(failKey(key));
 }

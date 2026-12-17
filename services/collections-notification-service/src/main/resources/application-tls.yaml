@@ -1,0 +1,16 @@
+# Activate with SPRING_PROFILES_ACTIVE=tls: connect to RabbitMQ over TLS (amqps, 5671)
+# and trust the CA in RABBITMQ_CA_FILE (ops/rabbitmq/certs/ca.pem locally).
+# The server certificate and host name are verified.
+spring:
+  rabbitmq:
+    port: ${RABBITMQ_PORT:5671}
+    ssl:
+      enabled: true
+      bundle: rabbitmq
+      verify-hostname: true
+  ssl:
+    bundle:
+      pem:
+        rabbitmq:
+          truststore:
+            certificate: file:${RABBITMQ_CA_FILE}

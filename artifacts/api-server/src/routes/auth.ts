@@ -17,21 +17,33 @@ import {
   verifyPassword,
 } from "../lib/auth";
 import { audit } from "../lib/audit";
+import { rateLimit } from "../lib/rate-limit";
 import { HttpError, badRequest, parse } from "../lib/http";
 
 const router: IRouter = Router();
 
-router.post("/auth/login", async (req, res) => {
+// Per-address cap on FAILED sign-ins, on top of the per-account lockout below: slows
+// password spraying across many emails from one address. Successful sign-ins do not
+// count, so a busy branch behind one internet connection is never blocked.
+const loginLimit = rateLimit({
+  name: "login-ip-fail",
+  limit: Number(process.env["LOGIN_FAILURE_LIMIT"] ?? 30),
+  windowMs: 15 * 60_000,
+  count: "failure",
+  message: "Too many sign-in attempts from this connection. Try again in a few minutes.",
+});
+
+router.post("/auth/login", loginLimit, async (req, res) => {
   const body = parse(LoginBody, req.body);
   const email = body.email.trim().toLowerCase();
   const key = `${req.ip}|${email}`;
-  const locked = loginLockedFor(key);
+  const locked = await loginLockedFor(key);
   if (locked) throw new HttpError(429, `Too many failed attempts. Try again in ${locked} minute${locked === 1 ? "" : "s"}.`);
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email));
   const ok = user ? await verifyPassword(body.password, user.passwordHash) : await verifyPassword(body.password, "scrypt$00$00");
   if (!user || !ok) {
-    recordLoginFailure(key);
+    await recordLoginFailure(key);
     if (user) {
       // Repeated failures on a real account are a security signal worth keeping in the trail.
       await audit(toAuthUser(user), { action: "login_failed", entityType: "session", entityId: user.id, summary: `Failed sign-in for ${user.email} from ${req.ip ?? "unknown address"}` });
@@ -40,7 +52,7 @@ router.post("/auth/login", async (req, res) => {
   }
   if (!user.active) throw new HttpError(403, "This account has been disabled. Contact your branch.");
 
-  clearLoginFailures(key);
+  await clearLoginFailures(key);
   await createSession(user, req, res);
   await db.update(usersTable).set({ lastLoginAt: new Date() }).where(eq(usersTable.id, user.id));
   await audit(toAuthUser(user), { action: "login", entityType: "session", entityId: user.id, summary: `${user.fullName} signed in` });

@@ -1,0 +1,54 @@
+{
+  "realm": "drivevault",
+  "enabled": true,
+  "displayName": "DriveVault (local development)",
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      { "name": "notifications-reader", "description": "May read queued notification jobs" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "drivevault-ops",
+      "name": "Operations tooling (service account)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "drivevault-ops-dev-only",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "drivevault-reporting",
+      "name": "A client without the reader role (for negative tests)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "drivevault-reporting-dev-only",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-drivevault-ops",
+      "enabled": true,
+      "serviceAccountClientId": "drivevault-ops",
+      "realmRoles": ["default-roles-drivevault", "notifications-reader"]
+    },
+    {
+      "username": "service-account-drivevault-reporting",
+      "enabled": true,
+      "serviceAccountClientId": "drivevault-reporting",
+      "realmRoles": ["default-roles-drivevault"]
+    }
+  ]
+}

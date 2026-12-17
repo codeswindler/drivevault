@@ -4,6 +4,7 @@ import { purgeExpiredSessions } from "./lib/auth";
 import { ensureLoansCurrent } from "./lib/loan-service";
 import { seedIfEmpty } from "./lib/seed";
 import { startOutboxRelay } from "./lib/outbox-relay";
+import { startRateLimitStore } from "./lib/rate-limit";
 
 const rawPort = process.env["API_PORT"] ?? process.env["PORT"] ?? "8080";
 const port = Number(rawPort);
@@ -22,7 +23,10 @@ async function start() {
     purgeExpiredSessions().catch((err) => logger.error({ err }, "Session purge failed"));
   }, 60 * 60 * 1000).unref();
 
-  app.listen(port, (err) => {
+  // Shared counters for rate limits and sign-in lockouts (Redis when REDIS_URL is set).
+  await startRateLimitStore();
+
+  const server = app.listen(port, (err) => {
     if (err) {
       logger.error({ err }, "Error listening on port");
       process.exit(1);
@@ -31,6 +35,10 @@ async function start() {
     // Publishes committed loan/payment events to RabbitMQ when RABBITMQ_URL is set.
     startOutboxRelay();
   });
+  // Keep idle connections open longer than a load balancer's own idle timeout
+  // (60s on AWS ALB) so the server never closes a socket the client is about to reuse.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 
 start().catch((err) => {
