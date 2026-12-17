@@ -1,0 +1,18 @@
+# gitleaks configuration: default rules, plus an allowlist for values that are deliberately
+# public development placeholders (documented as such where they are used).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Development-only placeholders and test fixtures"
+regexTarget = "match"
+regexes = [
+  '''drivevault-[a-z-]*dev-only''',
+  '''dev-metrics-token''',
+  '''ci-only(-not-a-secret)?''',
+  '''test-only''',
+  '''development-only-secrets-key''',
+]
+paths = [
+  '''pnpm-lock\.yaml''',
+]

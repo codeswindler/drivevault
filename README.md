@@ -3,6 +3,50 @@
 Staff console and borrower self-service portal for vehicle logbook loans (Nairobi, KES).
 Started from a Replit export and rebuilt so every number comes from a real loan ledger and every action is checked on the server.
 
+## At a glance
+
+| Area | What is here | Where |
+| --- | --- | --- |
+| Microservices and messaging | TypeScript/Express API (system of record) and a Java 21 / Spring Boot 4 service, joined by RabbitMQ through a transactional outbox, publisher confirms, idempotent consumers, bounded retries and a dead-letter queue | `artifacts/api-server`, `services/collections-notification-service` |
+| Domain-driven design | Hexagonal layout (domain, use cases, adapters) in the Java service, enforced by ArchUnit; strict event parser as an anti-corruption layer | `services/.../domain`, `ArchitectureTest` |
+| APIs | OpenAPI 3.1 contract with generated clients; Swagger UI for both services | `lib/api-spec`, `/api/docs`, `/swagger-ui` |
+| Data | PostgreSQL (Drizzle; Flyway for the service's own schema), Redis for shared rate limits | `lib/db`, `db/migration` |
+| Security | Sessions and role permissions in the API; OAuth2/JWT (Keycloak) with role checks in the Java service; Redis rate limiting and lockout; TLS-only RabbitMQ; masked PII in events, logs and AI tools | see "Security controls" |
+| Observability | OpenTelemetry traces across HTTP and RabbitMQ (Jaeger), Prometheus metrics and alerts, Grafana dashboard, trace IDs in every log line | `ops/` |
+| AI integration | MCP server with read-only loan tools for assistants such as Claude | `artifacts/mcp-server` |
+| Containers and Kubernetes | Multi-stage, non-root images (distroless API); Helm chart with probes, autoscaling, disruption budgets, network policies and read-only filesystems, tested on k3s | `*/Dockerfile`, `deploy/helm/drivevault` |
+| Infrastructure as code | Terraform for AWS (VPC, EKS, RDS, Amazon MQ, ElastiCache, ECR, KMS, Secrets Manager) with offline policy tests; validated and planned only | `infra/terraform/aws` |
+| DevSecOps | GitHub Actions: typecheck, unit/integration/e2e tests, coverage gate, CodeQL, gitleaks, Trivy (images, dependencies, IaC), dependency review, SonarCloud; actions pinned by commit; Jenkinsfile equivalent | `.github/workflows`, `Jenkinsfile` |
+
+Design decisions are recorded in [`docs/adr`](docs/adr).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    B[Borrower / staff browser]
+    AI[AI assistant]
+  end
+  B -->|HTTPS| P[Portal<br/>React + nginx]
+  P -->|/api| API[Loan API<br/>Node / Express]
+  AI -->|MCP stdio| MCP[MCP server<br/>read-only tools]
+  MCP -->|staff session| API
+  API -->|ledger + outbox<br/>one transaction| PG[(PostgreSQL)]
+  API -->|rate limits| R[(Redis)]
+  API -->|M-Pesa STK / C2B| D[Safaricom Daraja]
+  API -. relay: confirmed publish .-> MQ{{RabbitMQ<br/>topic exchange}}
+  MQ -->|notifications.loan-events| W[collections-notification-service<br/>Java / Spring Boot]
+  MQ -. rejected .-> DLQ[(Dead-letter queue)]
+  W -->|idempotent jobs| PG
+  W -->|JWT check| KC[Keycloak]
+  API & W -->|OTLP traces| J[Jaeger]
+  PR[Prometheus] -->|scrape| API & W & MQ
+  G[Grafana] --> PR
+```
+
+A payment is committed with its event in the same database transaction. The relay publishes it to RabbitMQ only after commit and marks it sent only when the broker confirms it was routed. The Java service turns each event into exactly one notification job, whatever the number of deliveries. The API stays the only owner of money, approvals and payment state.
+
 ## Run locally
 
 Prerequisites: Node 24, pnpm 10, Docker (or any Postgres).
@@ -154,6 +198,31 @@ They carry identifiers and amounts only. The service README has the full contrac
 - The main API already enforces sessions, staff permissions, audit logging, CSRF-safe JSON writes and security headers; none of that moved.
 
 These are development settings. A production broker, Redis and identity provider need managed secrets, real certificates and network isolation.
+
+## AI assistant access (MCP)
+
+`pnpm run mcp` starts the read-only MCP server (see `artifacts/mcp-server/README.md` for client set-up). It signs in as a staff account you choose (`DRIVEVAULT_MCP_EMAIL`, `DRIVEVAULT_MCP_PASSWORD`) and offers `portfolio_summary`, `find_loans`, `get_loan` and `loans_in_arrears`, with contact details masked and every call audited.
+
+## Containers and Kubernetes
+
+```powershell
+docker build -f artifacts/api-server/Dockerfile -t drivevault/api:dev .
+docker build -f artifacts/api-server/Dockerfile --target migrate -t drivevault/api-migrate:dev .
+docker build -f artifacts/logbook-portal/Dockerfile -t drivevault/portal:dev .
+docker build -t drivevault/notification-service:dev services/collections-notification-service
+helm upgrade --install drivevault deploy/helm/drivevault -n drivevault --create-namespace --wait
+kubectl -n drivevault port-forward svc/drivevault-portal 8088:80
+```
+
+All images run as numeric non-root users (the API on distroless). The chart's defaults are for a local cluster and include development-only PostgreSQL, RabbitMQ and Redis; for real environments set `devDependencies.enabled=false`, point `database`/`rabbitmq`/`redis` at managed services and supply secrets through `existingSecret`. `helm test drivevault -n drivevault` runs a smoke test.
+
+## Cloud infrastructure (Terraform, not applied)
+
+`infra/terraform/aws` describes an AWS deployment in af-south-1: private VPC with flow logs, EKS with encrypted secrets and Pod Identity, RDS PostgreSQL (private, encrypted, backed up, generated password), Amazon MQ for RabbitMQ, ElastiCache Valkey with TLS and auth, immutable scanned ECR repositories, one rotating KMS key and Secrets Manager. `terraform validate` and `terraform test` (policy checks against a mocked AWS provider) run in CI. It has never been applied; doing so creates billable resources.
+
+## CI/CD and security gates
+
+`.github/workflows/ci.yml` runs typecheck, unit, end-to-end (API and MCP, with Redis) and Java tests with a JaCoCo coverage gate, Helm lint plus schema validation, Terraform checks, and builds each image, refusing root images and fixable critical vulnerabilities (Trivy). `.github/workflows/security.yml` runs CodeQL, gitleaks over the full history, Trivy over dependencies and infrastructure files, dependency review on pull requests and a SonarCloud quality gate once a `SONAR_TOKEN` secret is added. Actions are pinned to commit SHAs. `Jenkinsfile` runs the same gates on Jenkins.
 
 ## Money rules
 
