@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { outboxEventsTable } from "@workspace/db";
 import type { Tx } from "./loan-service";
+import { currentTraceparent, outboxEventsWritten } from "./telemetry";
 
 /**
  * Loan lifecycle events, version 1.
@@ -77,7 +78,9 @@ export async function enqueueEvent<T extends EventType>(tx: Tx, eventType: T, ag
     aggregateType: AGGREGATE[eventType],
     aggregateId: String(aggregateId),
     payload: parsed as Record<string, unknown>,
+    traceparent: currentTraceparent(),
   });
+  outboxEventsWritten.inc({ event_type: eventType });
 }
 
 /** Turn a stored outbox row into the wire envelope, validating it again on the way out. */

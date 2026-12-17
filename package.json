@@ -18,7 +18,9 @@
     "events:down": "docker compose -f docker-compose.dev.yml stop rabbitmq",
     "dev:worker": "node --env-file-if-exists=.env scripts/run-worker.mjs",
     "test:java": "node scripts/run-worker.mjs --test",
-    "build:java": "node scripts/run-worker.mjs --package"
+    "build:java": "node scripts/run-worker.mjs --package",
+    "obs:up": "docker compose -f docker-compose.dev.yml --profile observability up -d --wait",
+    "obs:down": "docker compose -f docker-compose.dev.yml --profile observability stop"
   },
   "private": true,
   "dependencies": {

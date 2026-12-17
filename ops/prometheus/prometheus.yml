@@ -1,0 +1,27 @@
+# Local development scrape config (docker-compose.dev.yml, profile "observability").
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: drivevault-api
+    metrics_path: /api/metrics
+    authorization:
+      type: Bearer
+      # Development-only token; set the same value as METRICS_TOKEN for the API.
+      credentials: dev-metrics-token
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+
+  - job_name: collections-notification-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8090"]
+
+  - job_name: rabbitmq
+    metrics_path: /metrics/per-object   # per-queue depth (rabbitmq_queue_messages{queue=...})
+    static_configs:
+      - targets: ["rabbitmq:15692"]

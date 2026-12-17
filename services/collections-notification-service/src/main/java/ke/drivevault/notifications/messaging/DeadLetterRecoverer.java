@@ -19,9 +19,16 @@ public class DeadLetterRecoverer implements MessageRecoverer {
 
     private static final Logger log = LoggerFactory.getLogger(DeadLetterRecoverer.class);
 
+    private final EventMetrics metrics;
+
+    public DeadLetterRecoverer(EventMetrics metrics) {
+        this.metrics = metrics;
+    }
+
     @Override
     public void recover(Message message, Throwable cause) {
         String category = rootCategory(cause);
+        metrics.deadLettered(category);
         log.warn("message dead-lettered: messageId={} type={} category={}",
                 message.getMessageProperties().getMessageId(), message.getMessageProperties().getType(), category);
         throw new AmqpRejectAndDontRequeueException("dead-lettered: " + category);

@@ -1,0 +1,22 @@
+groups:
+  - name: drivevault-events
+    rules:
+      - alert: OutboxBacklogGrowing
+        expr: outbox_oldest_pending_age_seconds > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Loan events have waited over 5 minutes to be published"
+          description: "Check RabbitMQ is reachable from the API (outbox_publish_failures_total by reason)."
+      - alert: EventsDeadLettered
+        expr: increase(notification_events_dead_lettered_total[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Loan events were sent to the dead-letter queue"
+          description: "Inspect notifications.loan-events.dlq and replay after fixing the cause (see the service README)."
+      - alert: ApiErrorRate
+        expr: sum(rate(http_server_request_duration_seconds_count{status="5xx"}[5m])) / clamp_min(sum(rate(http_server_request_duration_seconds_count[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 5% of API requests are failing"

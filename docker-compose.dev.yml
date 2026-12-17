@@ -18,6 +18,7 @@ services:
     ports:
       - "127.0.0.1:5672:5672"     # AMQP
       - "127.0.0.1:15672:15672"   # management UI: http://localhost:15672
+      - "127.0.0.1:15692:15692"   # Prometheus metrics (rabbitmq_prometheus plugin)
     volumes:
       - logbook-loans-rabbitmq:/var/lib/rabbitmq
     healthcheck:
@@ -25,6 +26,43 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # ---- Observability (pnpm run obs:up). All bound to 127.0.0.1. ----
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/all-in-one:1.76.0
+    container_name: logbook-loans-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686"   # Jaeger UI: http://localhost:16686
+      - "127.0.0.1:4318:4318"     # OTLP over HTTP (traces from the API and the worker)
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.9.1
+    container_name: logbook-loans-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-lifecycle"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"     # http://localhost:9090
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.3.0
+    container_name: logbook-loans-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"      # local development only
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_DEV_ADMIN_PASSWORD:-drivevault-dev-only}
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"     # http://localhost:3000
 
 volumes:
   logbook-loans-rabbitmq:

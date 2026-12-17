@@ -3,6 +3,16 @@ import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { db, outboxEventsTable } from "@workspace/db";
 import { EXCHANGE, toEnvelope } from "./events";
 import { logger } from "./logger";
+import {
+  SpanKind,
+  SpanStatusCode,
+  contextFromTraceparent,
+  outboxPublished,
+  outboxPublishFailures,
+  registerOutboxBacklogGauge,
+  traceHeaders,
+  tracer,
+} from "./telemetry";
 
 /**
  * Outbox relay: publishes committed outbox rows to RabbitMQ.
@@ -88,7 +98,32 @@ function publishOne(ch: ConfirmChannel, row: typeof outboxEventsTable.$inferSele
   } catch {
     return Promise.resolve("invalid_event");
   }
-  return new Promise<Outcome>((resolve) => {
+  // The publish span is a child of the HTTP request that wrote the event, so one
+  // trace runs from the request, through RabbitMQ, into the Java consumer.
+  const parent = contextFromTraceparent(row.traceparent);
+  const span = tracer.startSpan(
+    `${EXCHANGE} publish`,
+    {
+      kind: SpanKind.PRODUCER,
+      attributes: {
+        "messaging.system": "rabbitmq",
+        "messaging.operation.type": "publish",
+        "messaging.destination.name": EXCHANGE,
+        "messaging.rabbitmq.destination.routing_key": envelope.eventType,
+        "messaging.message.id": envelope.eventId,
+      },
+    },
+    parent,
+  );
+  const traceCtx = traceHeaders(parent, span);
+  const finish = (outcome: Outcome) => {
+    span.setAttribute("drivevault.outbox.outcome", outcome);
+    if (outcome !== "published") span.setStatus({ code: SpanStatusCode.ERROR, message: outcome });
+    span.end();
+    return outcome;
+  };
+  return new Promise<Outcome>((res) => {
+    const resolve = (o: Outcome) => res(finish(o));
     const t = setTimeout(() => resolve("timeout"), CONFIRM_TIMEOUT_MS);
     try {
       ch.publish(
@@ -103,7 +138,7 @@ function publishOne(ch: ConfirmChannel, row: typeof outboxEventsTable.$inferSele
           correlationId: envelope.correlationId,
           type: envelope.eventType,
           timestamp: Math.floor(Date.now() / 1000),
-          headers: { "x-schema-version": envelope.schemaVersion },
+          headers: { "x-schema-version": envelope.schemaVersion, ...traceCtx },
         },
         (err) => {
           clearTimeout(t);
@@ -140,10 +175,12 @@ export async function relayOnce(): Promise<{ published: number; failed: number }
       const outcome: Outcome = ch ? await publishOne(ch, row) : "broker_unavailable";
       if (outcome === "published") {
         published++;
+        outboxPublished.inc({ event_type: row.eventType });
         await tx.update(outboxEventsTable).set({ status: "published", publishedAt: new Date(), attempts: row.attempts + 1, lastError: null }).where(eq(outboxEventsTable.id, row.id));
         logger.info({ eventId: row.id, eventType: row.eventType, outcome }, "Event published");
       } else {
         failed++;
+        outboxPublishFailures.inc({ reason: outcome });
         await tx
           .update(outboxEventsTable)
           .set({ attempts: row.attempts + 1, lastError: outcome, nextAttemptAt: new Date(Date.now() + backoffMs(row.attempts)) })
@@ -194,8 +231,16 @@ export async function stopOutboxRelay() {
   channel = null;
 }
 
-/** For health/diagnostics: how many events are waiting. */
+/** How many events are waiting, and for how long the oldest has waited. */
 export async function outboxBacklog() {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(outboxEventsTable).where(eq(outboxEventsTable.status, "pending"));
-  return r?.n ?? 0;
+  const [r] = await db
+    .select({
+      pending: sql<number>`count(*)::int`,
+      oldest: sql<number>`coalesce(extract(epoch from now() - min(${outboxEventsTable.occurredAt})), 0)::float`,
+    })
+    .from(outboxEventsTable)
+    .where(eq(outboxEventsTable.status, "pending"));
+  return { pending: r?.pending ?? 0, oldestAgeSeconds: Math.round(r?.oldest ?? 0) };
 }
+
+registerOutboxBacklogGauge(outboxBacklog);

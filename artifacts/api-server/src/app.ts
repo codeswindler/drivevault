@@ -5,11 +5,15 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 import { loadSession } from "./lib/auth";
 import { errorHandler } from "./lib/http";
+import { metricsEndpoint, observeRequests } from "./lib/telemetry";
 
 const app: Express = express();
 
 app.set("trust proxy", "loopback");
 app.disable("x-powered-by");
+
+app.use(observeRequests);
+app.get("/api/metrics", metricsEndpoint);
 
 app.use(
   pinoHttp({

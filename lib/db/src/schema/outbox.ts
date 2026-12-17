@@ -23,6 +23,7 @@ export const outboxEventsTable = pgTable(
     attempts: integer("attempts").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
     lastError: text("last_error"), // an error category, never a message body
+    traceparent: text("traceparent"), // W3C trace context of the request that caused the event
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
   (t) => [index("outbox_events_pending_idx").on(t.status, t.nextAttemptAt)],

@@ -32,11 +32,13 @@ public class LoanEventListener {
     private final EventParser parser;
     private final NotificationPlanner planner;
     private final NotificationJobRepository jobs;
+    private final EventMetrics metrics;
 
-    public LoanEventListener(EventParser parser, NotificationPlanner planner, NotificationJobRepository jobs) {
+    public LoanEventListener(EventParser parser, NotificationPlanner planner, NotificationJobRepository jobs, EventMetrics metrics) {
         this.parser = parser;
         this.planner = planner;
         this.jobs = jobs;
+        this.metrics = metrics;
     }
 
     @RabbitListener(id = "loanEvents", queues = "${notifications.queue}")
@@ -50,6 +52,7 @@ public class LoanEventListener {
             throw new AmqpRejectAndDontRequeueException("invalid event", e);
         }
         boolean created = jobs.createIfAbsent(event, planner.plan(event));
+        metrics.handled(event.eventType(), created);
         log.info("event handled: eventId={} type={} correlationId={} outcome={}",
                 event.eventId(), event.eventType(), event.correlationId(), created ? "job_created" : "duplicate_ignored");
     }

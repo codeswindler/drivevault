@@ -25,6 +25,7 @@ spring:
         acknowledge-mode: auto        # ack after the listener returns; nack on exception
         default-requeue-rejected: false  # a rejected message goes to the dead-letter queue, never loops
         prefetch: 10
+        observation-enabled: true     # continue the producer's trace from the traceparent header
         retry:
           enabled: true
           max-retries: 3              # transient failures (e.g. database down): 1 try + 3 retries, then DLQ
@@ -40,10 +41,40 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus   # /actuator/prometheus for Prometheus scraping
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true                # /actuator/health/liveness and /readiness for Kubernetes
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    export:
+      otlp:
+        # Off unless an OTLP collector (e.g. Jaeger) is configured, so dev runs stay quiet.
+        enabled: ${TRACING_EXPORT_ENABLED:false}
+    propagation:
+      type: w3c                      # traceparent header, shared with the Node API
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:http://localhost:4318/v1/logs}
+    resource-attributes:
+      service.name: collections-notification-service
+      deployment.environment: ${DEPLOYMENT_ENVIRONMENT:development}
+  logging:
+    export:
+      otlp:
+        enabled: false
+  metrics:
+    tags:
+      application: collections-notification-service
 
 notifications:
   # Read-only job listing at /internal/notification-jobs. Off unless explicitly enabled
@@ -55,6 +86,11 @@ notifications:
   dead-letter-queue: notifications.loan-events.dlq
 
 logging:
+  structured:
+    format:
+      # One JSON object per line (Elastic Common Schema), including trace.id / span.id
+      # when a trace is active. LOG_FORMAT may be ecs (default), logstash or gelf.
+      console: ${LOG_FORMAT:ecs}
   level:
     root: INFO
     # Spring's handler would print a stack trace per rejected message; DeadLetterRecoverer
