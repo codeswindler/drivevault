@@ -1,0 +1,63 @@
+# Minimal CI for DriveVault. Not active until this folder is pushed to a GitHub repository.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node API and portal
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: logbook_ci_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # Throwaway CI database; not a real credential.
+      DATABASE_URL: postgres://ci:ci-only@localhost:5432/logbook_ci_test
+      SECRETS_KEY: ci-only-not-a-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - run: pnpm run build
+      - run: pnpm run db:push
+      - name: API end-to-end tests
+        run: |
+          (cd artifacts/api-server && DEMO_STK_DELAY_MS=1500 node --enable-source-maps ./dist/index.mjs > ../../api.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/api/healthz && break; sleep 1; done
+          pnpm run test:e2e
+
+  java:
+    name: collections-notification-service
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/collections-notification-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      # Unit tests plus integration tests against real RabbitMQ and PostgreSQL (Testcontainers uses the runner's Docker).
+      - run: sh ./mvnw -B verify

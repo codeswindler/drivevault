@@ -1,0 +1,2922 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.2.0
+  description: DriveVault logbook loans API. All money is whole Kenyan shillings (KES).
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+  - name: auth
+  - name: users
+  - name: settings
+  - name: dashboard
+  - name: customers
+  - name: vehicles
+  - name: loans
+  - name: payments
+  - name: me
+  - name: reports
+  - name: audit
+
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  # ---------------------------------------------------------------- auth
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Sign in with email and password; sets a session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionUser"
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Borrower self sign-up; creates the borrower, their vehicle and optional application, then signs in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Signed up and signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionUser"
+  /auth/signup-info:
+    get:
+      operationId: getSignupInfo
+      tags: [auth]
+      summary: Public lending limits shown on the sign-up form
+      responses:
+        "200":
+          description: Limits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignupInfo"
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      responses:
+        "200":
+          description: Signed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Current signed-in user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionUser"
+  /auth/change-password:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordInput"
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+
+  # ---------------------------------------------------------------- users
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List staff and borrower logins (admin)
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create a staff login (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+  /users/{id}:
+    patch:
+      operationId: updateUser
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+  /users/{id}/reset-password:
+    post:
+      operationId: resetUserPassword
+      tags: [users]
+      summary: Set a temporary password; the user must change it at next sign-in
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordInput"
+      responses:
+        "200":
+          description: Reset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+
+  /users/{id}/permissions:
+    put:
+      operationId: setUserPermissions
+      tags: [users]
+      summary: Set what one staff member can do (null goes back to their role's defaults)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPermissionsInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionsOverview"
+  /permissions:
+    get:
+      operationId: getPermissions
+      tags: [users]
+      summary: Every permission, what each role allows, and what each staff member can do
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionsOverview"
+  /permissions/roles/{role}:
+    put:
+      operationId: setRolePermissions
+      tags: [users]
+      summary: Change what a role can do by default
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [manager, officer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPermissionsInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionsOverview"
+
+  # ---------------------------------------------------------------- M-Pesa (Daraja)
+  /gateway:
+    get:
+      operationId: getGateway
+      tags: [gateway]
+      summary: M-Pesa connection (secrets never returned)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gateway"
+    put:
+      operationId: updateGateway
+      tags: [gateway]
+      summary: Save M-Pesa connection; blank secrets keep the saved ones
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gateway"
+  /gateway/test:
+    post:
+      operationId: testGateway
+      tags: [gateway]
+      summary: Check the Daraja keys work
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayActionResult"
+  /gateway/register-callbacks:
+    post:
+      operationId: registerGatewayCallbacks
+      tags: [gateway]
+      summary: Register paybill confirmation and validation addresses with Safaricom
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayActionResult"
+  /gateway/receipts:
+    get:
+      operationId: listGatewayReceipts
+      tags: [gateway]
+      summary: M-Pesa money that needs a person
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayReceiptList"
+  /gateway/receipts/{id}/assign:
+    post:
+      operationId: assignGatewayReceipt
+      tags: [gateway]
+      summary: Post an unmatched M-Pesa payment to a loan
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignReceiptInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayReceipt"
+  /gateway/receipts/{id}/dismiss:
+    post:
+      operationId: dismissGatewayReceipt
+      tags: [gateway]
+      summary: Set aside an unmatched payment (e.g. refunded)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DismissReceiptInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayReceipt"
+  /me/pay-options:
+    get:
+      operationId: getMyPayOptions
+      tags: [gateway]
+      summary: What the borrower can pay by M-Pesa prompt
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayOptions"
+  /me/stk:
+    post:
+      operationId: startMyStk
+      tags: [gateway]
+      summary: Send an M-Pesa PIN prompt to my phone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StkInput"
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StkRequest"
+  /me/stk/{id}:
+    get:
+      operationId: getMyStk
+      tags: [gateway]
+      summary: Status of my M-Pesa prompt
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StkRequest"
+  /loans/{id}/stk:
+    post:
+      operationId: startLoanStk
+      tags: [gateway]
+      summary: "Staff: send an M-Pesa PIN prompt for this loan"
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanStkInput"
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StkRequest"
+  /stk/{id}:
+    get:
+      operationId: getStk
+      tags: [gateway]
+      summary: Status of an M-Pesa prompt
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StkRequest"
+
+  # ---------------------------------------------------------------- settings
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      responses:
+        "200":
+          description: Lending policy and branch details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    patch:
+      operationId: updateSettings
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+
+  # ---------------------------------------------------------------- dashboard
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  # ---------------------------------------------------------------- customers
+  /customers:
+    get:
+      operationId: listCustomers
+      tags: [customers]
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: kycStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [verified, pending, flagged]
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [staff, self_signup]
+      responses:
+        "200":
+          description: Customers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CustomerSummary"
+    post:
+      operationId: createCustomer
+      tags: [customers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+  /customers/{id}:
+    get:
+      operationId: getCustomer
+      tags: [customers]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Customer detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerDetail"
+    patch:
+      operationId: updateCustomer
+      tags: [customers]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+    delete:
+      operationId: deleteCustomer
+      tags: [customers]
+      summary: Delete a borrower with no loan history (admin)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+  /customers/{id}/portal:
+    get:
+      operationId: getCustomerPortal
+      tags: [customers]
+      summary: Staff preview of what a borrower sees in the portal
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Portal summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerPortalSummary"
+  /customers/{id}/portal-access:
+    post:
+      operationId: grantPortalAccess
+      tags: [customers]
+      summary: Create or reset the borrower's portal login with a temporary password
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordInput"
+      responses:
+        "200":
+          description: Login ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /customers/{id}/documents:
+    post:
+      operationId: uploadCustomerDocument
+      tags: [customers]
+      summary: Staff upload a document for a borrower (accepted at once when a manager uploads)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentUpload"
+      responses:
+        "201":
+          description: Uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+  /customers/{id}/contacts:
+    post:
+      operationId: logCustomerContact
+      tags: [customers]
+      summary: Log a call, SMS, visit or note, or send a portal message to the borrower
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactInput"
+      responses:
+        "201":
+          description: Logged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactEntry"
+  /documents/{id}:
+    patch:
+      operationId: reviewDocument
+      tags: [customers]
+      summary: Accept or reject an uploaded document
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentReview"
+      responses:
+        "200":
+          description: Reviewed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+
+  # ---------------------------------------------------------------- vehicles
+  /vehicles:
+    get:
+      operationId: listVehicles
+      tags: [vehicles]
+      parameters:
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: custodyStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [in_vault, pending_verification, released, under_lien]
+      responses:
+        "200":
+          description: Vehicles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VehicleWithOwner"
+    post:
+      operationId: createVehicle
+      tags: [vehicles]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VehicleInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vehicle"
+  /vehicles/{id}:
+    patch:
+      operationId: updateVehicle
+      tags: [vehicles]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VehicleUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vehicle"
+
+  # ---------------------------------------------------------------- loans
+  /loans:
+    get:
+      operationId: listLoans
+      tags: [loans]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/LoanStatus"
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Loans
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LoanWithDetails"
+    post:
+      operationId: createLoan
+      tags: [loans]
+      summary: Capture a loan application (managers may approve and disburse at once)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanWithDetails"
+  /loans/{id}:
+    get:
+      operationId: getLoan
+      tags: [loans]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Loan detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanDetail"
+  /loans/{id}/approve:
+    post:
+      operationId: approveLoan
+      tags: [loans]
+      summary: Approve and disburse (manager or admin)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveLoanInput"
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanWithDetails"
+  /loans/{id}/decline:
+    post:
+      operationId: declineLoan
+      tags: [loans]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonInput"
+      responses:
+        "200":
+          description: Declined
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanWithDetails"
+  /loans/{id}/write-off:
+    post:
+      operationId: writeOffLoan
+      tags: [loans]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonInput"
+      responses:
+        "200":
+          description: Written off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanWithDetails"
+
+  # ---------------------------------------------------------------- payments
+  /payments:
+    get:
+      operationId: listPayments
+      tags: [payments]
+      parameters:
+        - name: loanId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+      responses:
+        "200":
+          description: Payments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentWithDetails"
+    post:
+      operationId: createPayment
+      tags: [payments]
+      summary: Post a received repayment (staff)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInput"
+      responses:
+        "201":
+          description: Posted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentWithDetails"
+  /payments/{id}/confirm:
+    post:
+      operationId: confirmPayment
+      tags: [payments]
+      summary: Confirm a borrower-reported payment after checking the statement
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentWithDetails"
+  /payments/{id}/reject:
+    post:
+      operationId: rejectPayment
+      tags: [payments]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonInput"
+      responses:
+        "200":
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentWithDetails"
+  /payments/{id}/reverse:
+    post:
+      operationId: reversePayment
+      tags: [payments]
+      summary: Reverse a completed payment (manager or admin)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonInput"
+      responses:
+        "200":
+          description: Reversed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentWithDetails"
+
+  # ---------------------------------------------------------------- borrower self-service
+  /me/portal:
+    get:
+      operationId: getMyPortal
+      tags: [me]
+      responses:
+        "200":
+          description: Borrower's own account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerPortalSummary"
+  /me/payments:
+    post:
+      operationId: reportMyPayment
+      tags: [me]
+      summary: Borrower reports a payment made via M-Pesa or bank; staff confirm it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyPaymentInput"
+      responses:
+        "201":
+          description: Reported (pending confirmation)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentWithDetails"
+  /me/documents:
+    post:
+      operationId: uploadMyDocument
+      tags: [me]
+      summary: Borrower uploads a KYC or collateral document
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentUpload"
+      responses:
+        "201":
+          description: Uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+  /me/documents/{id}:
+    delete:
+      operationId: deleteMyDocument
+      tags: [me]
+      summary: Borrower removes a document that has not been accepted
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+  /me/messages:
+    get:
+      operationId: getMyMessages
+      tags: [me]
+      summary: Borrower's chat with the branch (does not mark anything read)
+      responses:
+        "200":
+          description: The conversation, oldest first, and how many of the other side's messages are unread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageThread"
+    post:
+      operationId: sendMyMessage
+      tags: [me]
+      summary: Borrower sends a message to the branch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyMessageInput"
+      responses:
+        "201":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactEntry"
+  /me/messages/read:
+    post:
+      operationId: markMyMessagesRead
+      tags: [me]
+      summary: Borrower has seen the branch's messages
+      responses:
+        "200":
+          description: Marked read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+  /customers/{id}/messages:
+    get:
+      operationId: getCustomerMessages
+      tags: [customers]
+      summary: Staff view of the chat with a borrower (does not mark anything read)
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: The conversation, oldest first, and how many of the other side's messages are unread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageThread"
+  /customers/{id}/messages/read:
+    post:
+      operationId: markCustomerMessagesRead
+      tags: [customers]
+      summary: Staff have seen the borrower's messages
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Marked read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+  /me/applications:
+    post:
+      operationId: applyForLoan
+      tags: [me]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyApplicationInput"
+      responses:
+        "201":
+          description: Application received
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanWithDetails"
+
+  # ---------------------------------------------------------------- reports
+  /reports/portfolio:
+    get:
+      operationId: getPortfolioReport
+      tags: [reports]
+      parameters:
+        - name: asOf
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Portfolio position at a date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioReport"
+  /reports/collections:
+    get:
+      operationId: getCollectionsReport
+      tags: [reports]
+      parameters:
+        - $ref: "#/components/parameters/FromParam"
+        - $ref: "#/components/parameters/ToParam"
+      responses:
+        "200":
+          description: Collections in a period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CollectionsReport"
+  /reports/disbursements:
+    get:
+      operationId: getDisbursementsReport
+      tags: [reports]
+      parameters:
+        - $ref: "#/components/parameters/FromParam"
+        - $ref: "#/components/parameters/ToParam"
+      responses:
+        "200":
+          description: Loans disbursed in a period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisbursementsReport"
+
+  # ---------------------------------------------------------------- audit
+  /audit:
+    get:
+      operationId: listAuditEvents
+      tags: [audit]
+      parameters:
+        - name: entityType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: entityId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Audit trail, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEvent"
+
+components:
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    FromParam:
+      name: from
+      in: query
+      required: true
+      schema:
+        type: string
+    ToParam:
+      name: to
+      in: query
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    MessageThread:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContactEntry"
+        unread:
+          type: integer
+      required: [messages, unread]
+
+    OkResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required: [ok]
+
+    DeleteResult:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+        id:
+          type: integer
+      required: [deleted, id]
+
+    Role:
+      type: string
+      enum: [admin, manager, officer, borrower]
+
+    StaffRole:
+      type: string
+      enum: [admin, manager, officer]
+
+    LoginInput:
+      type: object
+      properties:
+        email:
+          type: string
+          minLength: 3
+        password:
+          type: string
+          minLength: 1
+      required: [email, password]
+
+    ChangePasswordInput:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+        newPassword:
+          type: string
+          minLength: 8
+      required: [currentPassword, newPassword]
+
+    PasswordInput:
+      type: object
+      properties:
+        password:
+          type: string
+          minLength: 8
+        email:
+          type: string
+      required: [password]
+
+    Gateway:
+      type: object
+      properties:
+        environment:
+          type: string
+          enum: [demo, sandbox, production]
+        shortcodeType:
+          type: string
+          enum: [paybill, till]
+        shortcode:
+          type: ["string", "null"]
+        tillNumber:
+          type: ["string", "null"]
+        publicBaseUrl:
+          type: ["string", "null"]
+        stkEnabled:
+          type: boolean
+        hasConsumerKey:
+          type: boolean
+        hasConsumerSecret:
+          type: boolean
+        hasPasskey:
+          type: boolean
+        consumerKeyHint:
+          type: ["string", "null"]
+        callbackUrls:
+          type: ["object", "null"]
+          properties:
+            stk:
+              type: string
+            confirmation:
+              type: string
+            validation:
+              type: string
+          required: [stk, confirmation, validation]
+        ready:
+          type: boolean
+        stkAvailable:
+          type: boolean
+        problems:
+          type: array
+          items:
+            type: string
+        c2bRegisteredAt:
+          type: ["string", "null"]
+        c2bRegisteredUrl:
+          type: ["string", "null"]
+        c2bRegisterResult:
+          type: ["string", "null"]
+        c2bNeedsRegistering:
+          type: boolean
+        lastTestAt:
+          type: ["string", "null"]
+        lastTestResult:
+          type: ["string", "null"]
+      required: [environment, shortcodeType, shortcode, tillNumber, publicBaseUrl, stkEnabled, hasConsumerKey, hasConsumerSecret, hasPasskey, consumerKeyHint, callbackUrls, ready, stkAvailable, problems, c2bRegisteredAt, c2bRegisteredUrl, c2bRegisterResult, c2bNeedsRegistering, lastTestAt, lastTestResult]
+
+    GatewayInput:
+      type: object
+      properties:
+        environment:
+          type: string
+          enum: [demo, sandbox, production]
+        shortcodeType:
+          type: string
+          enum: [paybill, till]
+        shortcode:
+          type: string
+        tillNumber:
+          type: string
+        publicBaseUrl:
+          type: string
+        stkEnabled:
+          type: boolean
+        consumerKey:
+          type: string
+        consumerSecret:
+          type: string
+        passkey:
+          type: string
+
+    GatewayActionResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+        gateway:
+          $ref: "#/components/schemas/Gateway"
+      required: [ok, message, gateway]
+
+    GatewayReceipt:
+      type: object
+      properties:
+        id:
+          type: integer
+        transId:
+          type: string
+        source:
+          type: string
+          enum: [stk, c2b]
+        amount:
+          type: integer
+        accountReference:
+          type: ["string", "null"]
+        phone:
+          type: ["string", "null"]
+        payerName:
+          type: ["string", "null"]
+        paidAt:
+          type: string
+        status:
+          type: string
+          enum: [posted, unmatched, resolved, dismissed]
+        reason:
+          type: ["string", "null"]
+        loanId:
+          type: ["integer", "null"]
+        loanNumber:
+          type: ["string", "null"]
+        paymentId:
+          type: ["integer", "null"]
+        resolvedByName:
+          type: ["string", "null"]
+        resolvedNote:
+          type: ["string", "null"]
+      required: [id, transId, source, amount, accountReference, phone, payerName, paidAt, status, reason, loanId, loanNumber, paymentId, resolvedByName, resolvedNote]
+
+    GatewayReceiptList:
+      type: object
+      properties:
+        unmatchedCount:
+          type: integer
+        receipts:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayReceipt"
+      required: [unmatchedCount, receipts]
+
+    AssignReceiptInput:
+      type: object
+      properties:
+        loanId:
+          type: integer
+      required: [loanId]
+
+    DismissReceiptInput:
+      type: object
+      properties:
+        note:
+          type: string
+      required: [note]
+
+    StkInput:
+      type: object
+      properties:
+        loanId:
+          type: integer
+        amount:
+          type: integer
+        phone:
+          type: string
+      required: [loanId, amount]
+
+    LoanStkInput:
+      type: object
+      properties:
+        amount:
+          type: integer
+        phone:
+          type: string
+      required: [amount, phone]
+
+    StkRequest:
+      type: object
+      properties:
+        id:
+          type: integer
+        loanId:
+          type: integer
+        loanNumber:
+          type: ["string", "null"]
+        amount:
+          type: integer
+        phone:
+          type: string
+        status:
+          type: string
+          enum: [pending, processing, paid, failed, cancelled, expired]
+        message:
+          type: string
+        receipt:
+          type: ["string", "null"]
+        demo:
+          type: boolean
+        createdAt:
+          type: string
+        completedAt:
+          type: ["string", "null"]
+        checkoutRequestId:
+          type: ["string", "null"]
+      required: [id, loanId, loanNumber, amount, phone, status, message, receipt, demo, createdAt, completedAt]
+
+    PayOptionLoan:
+      type: object
+      properties:
+        loanId:
+          type: integer
+        loanNumber:
+          type: string
+        balance:
+          type: integer
+        dueNow:
+          type: integer
+        nextAmount:
+          type: ["integer", "null"]
+        nextDate:
+          type: ["string", "null"]
+        overdue:
+          type: boolean
+      required: [loanId, loanNumber, balance, dueNow, nextAmount, nextDate, overdue]
+
+    PayOptions:
+      type: object
+      properties:
+        available:
+          type: boolean
+        demo:
+          type: boolean
+        phone:
+          type: ["string", "null"]
+        paybillNumber:
+          type: string
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayOptionLoan"
+        recent:
+          type: array
+          items:
+            $ref: "#/components/schemas/StkRequest"
+      required: [available, demo, phone, paybillNumber, loans, recent]
+
+    SessionUser:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        fullName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        customerId:
+          type: ["integer", "null"]
+        mustChangePassword:
+          type: boolean
+        permissions:
+          type: array
+          items:
+            type: string
+      required: [id, email, fullName, role, customerId, mustChangePassword, permissions]
+
+    PermissionInfo:
+      type: object
+      properties:
+        key:
+          type: string
+        group:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        ownerOnly:
+          type: boolean
+      required: [key, group, label, description, ownerOnly]
+
+    UserPermissions:
+      type: object
+      properties:
+        userId:
+          type: integer
+        role:
+          type: string
+          enum: [admin, manager, officer]
+        permissions:
+          type: array
+          items:
+            type: string
+        added:
+          type: array
+          items:
+            type: string
+        removed:
+          type: array
+          items:
+            type: string
+      required: [userId, role, permissions, added, removed]
+
+    PermissionsOverview:
+      type: object
+      properties:
+        catalog:
+          type: array
+          items:
+            $ref: "#/components/schemas/PermissionInfo"
+        roles:
+          type: object
+          properties:
+            admin:
+              type: array
+              items:
+                type: string
+            manager:
+              type: array
+              items:
+                type: string
+            officer:
+              type: array
+              items:
+                type: string
+          required: [admin, manager, officer]
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserPermissions"
+      required: [catalog, roles, users]
+
+    SetPermissionsInput:
+      type: object
+      properties:
+        permissions:
+          type: ["array", "null"]
+          items:
+            type: string
+      required: [permissions]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        fullName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        customerId:
+          type: ["integer", "null"]
+        active:
+          type: boolean
+        mustChangePassword:
+          type: boolean
+        lastLoginAt:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, email, fullName, role, customerId, active, mustChangePassword, lastLoginAt, createdAt]
+
+    UserInput:
+      type: object
+      properties:
+        email:
+          type: string
+          minLength: 3
+        fullName:
+          type: string
+          minLength: 2
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        password:
+          type: string
+          minLength: 8
+      required: [email, fullName, role, password]
+
+    UserUpdate:
+      type: object
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        active:
+          type: boolean
+
+    Settings:
+      type: object
+      properties:
+        maxLtvPercent:
+          type: integer
+        defaultInterestRateMonthly:
+          type: number
+        minInterestRateMonthly:
+          type: number
+        maxInterestRateMonthly:
+          type: number
+        minPrincipal:
+          type: integer
+        maxPrincipal:
+          type: integer
+        minTermMonths:
+          type: integer
+        maxTermMonths:
+          type: integer
+        graceDays:
+          type: integer
+        paybillNumber:
+          type: string
+        branchName:
+          type: string
+        supportPhone:
+          type: string
+        selfSignupEnabled:
+          type: boolean
+      required: [maxLtvPercent, defaultInterestRateMonthly, minInterestRateMonthly, maxInterestRateMonthly, minPrincipal, maxPrincipal, minTermMonths, maxTermMonths, graceDays, paybillNumber, branchName, supportPhone, selfSignupEnabled]
+
+    SettingsUpdate:
+      type: object
+      properties:
+        maxLtvPercent:
+          type: integer
+          minimum: 10
+          maximum: 100
+        defaultInterestRateMonthly:
+          type: number
+          minimum: 0
+          maximum: 20
+        minInterestRateMonthly:
+          type: number
+          minimum: 0
+          maximum: 20
+        maxInterestRateMonthly:
+          type: number
+          minimum: 0
+          maximum: 20
+        minPrincipal:
+          type: integer
+          minimum: 1000
+        maxPrincipal:
+          type: integer
+          minimum: 1000
+        minTermMonths:
+          type: integer
+          minimum: 1
+          maximum: 120
+        maxTermMonths:
+          type: integer
+          minimum: 1
+          maximum: 120
+        graceDays:
+          type: integer
+          minimum: 0
+          maximum: 60
+        paybillNumber:
+          type: string
+        branchName:
+          type: string
+        supportPhone:
+          type: string
+        selfSignupEnabled:
+          type: boolean
+
+    KycStatus:
+      type: string
+      enum: [verified, pending, flagged]
+
+    Customer:
+      type: object
+      properties:
+        id:
+          type: integer
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        nationalId:
+          type: string
+        location:
+          type: string
+        kycStatus:
+          $ref: "#/components/schemas/KycStatus"
+        creditScore:
+          type: integer
+        createdAt:
+          type: string
+        source:
+          type: string
+          enum: [staff, self_signup]
+        occupation:
+          type: ["string", "null"]
+        monthlyIncome:
+          type: ["integer", "null"]
+        kraPin:
+          type: ["string", "null"]
+      required: [id, fullName, email, phone, nationalId, location, kycStatus, creditScore, createdAt, source, occupation, monthlyIncome, kraPin]
+
+    CustomerSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        nationalId:
+          type: string
+        location:
+          type: string
+        kycStatus:
+          $ref: "#/components/schemas/KycStatus"
+        creditScore:
+          type: integer
+        createdAt:
+          type: string
+        activeLoansCount:
+          type: integer
+        totalBorrowed:
+          type: number
+        totalOutstanding:
+          type: number
+        arrearsAmount:
+          type: number
+        vehicleCount:
+          type: integer
+        primaryVehicle:
+          type: ["string", "null"]
+        hasPortalLogin:
+          type: boolean
+        source:
+          type: string
+          enum: [staff, self_signup]
+        occupation:
+          type: ["string", "null"]
+        monthlyIncome:
+          type: ["integer", "null"]
+        kraPin:
+          type: ["string", "null"]
+        documentsToReview:
+          type: integer
+        unreadMessages:
+          type: integer
+        repayment:
+          $ref: "#/components/schemas/RepaymentBehaviour"
+        application:
+          $ref: "#/components/schemas/ApplicationProgress"
+      required: [id, fullName, email, phone, nationalId, location, kycStatus, creditScore, createdAt, activeLoansCount, totalBorrowed, totalOutstanding, arrearsAmount, vehicleCount, primaryVehicle, hasPortalLogin, source, occupation, monthlyIncome, kraPin, documentsToReview, unreadMessages, repayment, application]
+
+    ApplicationProgress:
+      type: object
+      description: How far a borrower is through onboarding; shown instead of a score until repayments start.
+      properties:
+        percent: { type: integer }
+        stepsDone: { type: integer }
+        stepsTotal: { type: integer }
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              label: { type: string }
+              done: { type: boolean }
+            required: [key, label, done]
+      required: [percent, stepsDone, stepsTotal, steps]
+
+    RepaymentVerdict:
+      type: string
+      enum: [eligible, watch, liability, no_history]
+
+    LoanBehaviour:
+      type: object
+      properties:
+        loanId: { type: integer }
+        loanNumber: { type: string }
+        status: { $ref: "#/components/schemas/LoanStatus" }
+        percentRepaid: { type: number }
+        amountPaid: { type: number }
+        totalPayable: { type: number }
+        installmentsDue: { type: integer }
+        installmentsTotal: { type: integer }
+        onTime: { type: integer }
+        late: { type: integer }
+        missed: { type: integer }
+        daysPastDue: { type: integer }
+        arrearsAmount: { type: number }
+      required: [loanId, loanNumber, status, percentRepaid, amountPaid, totalPayable, installmentsDue, installmentsTotal, onTime, late, missed, daysPastDue, arrearsAmount]
+
+    RepaymentBehaviour:
+      type: object
+      description: How the borrower has actually paid, worked out from schedules and payments received. Separate from the manually set credit score.
+      properties:
+        score:
+          type: ["integer", "null"]
+          description: 0 to 100; null when nothing has fallen due yet
+        verdict: { $ref: "#/components/schemas/RepaymentVerdict" }
+        reasons:
+          type: array
+          items: { type: string }
+        installmentsDue: { type: integer }
+        onTime: { type: integer }
+        late: { type: integer }
+        missed: { type: integer }
+        onTimeRate: { type: ["number", "null"] }
+        averageDaysLate: { type: number }
+        worstDaysLate: { type: integer }
+        currentDaysPastDue: { type: integer }
+        arrearsAmount: { type: number }
+        percentRepaid: { type: ["number", "null"] }
+        loansPaidOff: { type: integer }
+        loansWrittenOff: { type: integer }
+        loans:
+          type: array
+          items: { $ref: "#/components/schemas/LoanBehaviour" }
+      required: [score, verdict, reasons, installmentsDue, onTime, late, missed, onTimeRate, averageDaysLate, worstDaysLate, currentDaysPastDue, arrearsAmount, percentRepaid, loansPaidOff, loansWrittenOff, loans]
+
+    CustomerInput:
+      type: object
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+        email:
+          type: string
+          minLength: 3
+        phone:
+          type: string
+          minLength: 9
+        nationalId:
+          type: string
+          minLength: 5
+        location:
+          type: string
+          minLength: 2
+        kycStatus:
+          $ref: "#/components/schemas/KycStatus"
+        creditScore:
+          type: integer
+          minimum: 300
+          maximum: 850
+      required: [fullName, email, phone, nationalId, location]
+
+    CustomerUpdate:
+      type: object
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+        email:
+          type: string
+          minLength: 3
+        phone:
+          type: string
+          minLength: 9
+        nationalId:
+          type: string
+          minLength: 5
+        location:
+          type: string
+          minLength: 2
+        kycStatus:
+          $ref: "#/components/schemas/KycStatus"
+        creditScore:
+          type: integer
+          minimum: 300
+          maximum: 850
+
+    CustodyStatus:
+      type: string
+      enum: [in_vault, pending_verification, released, under_lien]
+
+    TrackerStatus:
+      type: string
+      enum: [active, offline, not_installed]
+
+    Vehicle:
+      type: object
+      properties:
+        id:
+          type: integer
+        customerId:
+          type: integer
+        registrationNumber:
+          type: string
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        chassisNumber:
+          type: string
+        logbookNumber:
+          type: string
+        valuationAmount:
+          type: number
+        logbookCustodyStatus:
+          $ref: "#/components/schemas/CustodyStatus"
+        trackerStatus:
+          $ref: "#/components/schemas/TrackerStatus"
+        openLoanId:
+          type: ["integer", "null"]
+        openLoanNumber:
+          type: ["string", "null"]
+        valuationConfirmed:
+          type: boolean
+          description: False while the value is only the borrower's estimate
+        createdAt:
+          type: string
+      required: [id, customerId, registrationNumber, make, model, year, color, chassisNumber, logbookNumber, valuationAmount, logbookCustodyStatus, trackerStatus, openLoanId, openLoanNumber, valuationConfirmed, createdAt]
+
+    VehicleWithOwner:
+      allOf:
+        - $ref: "#/components/schemas/Vehicle"
+        - type: object
+          properties:
+            customerName:
+              type: string
+          required: [customerName]
+
+    VehicleInput:
+      type: object
+      properties:
+        customerId:
+          type: integer
+        registrationNumber:
+          type: string
+          minLength: 5
+        make:
+          type: string
+          minLength: 2
+        model:
+          type: string
+          minLength: 1
+        year:
+          type: integer
+          minimum: 1980
+          maximum: 2100
+        color:
+          type: string
+          minLength: 2
+        chassisNumber:
+          type: string
+          minLength: 5
+        logbookNumber:
+          type: string
+          minLength: 4
+        valuationAmount:
+          type: integer
+          minimum: 10000
+        logbookCustodyStatus:
+          $ref: "#/components/schemas/CustodyStatus"
+        trackerStatus:
+          $ref: "#/components/schemas/TrackerStatus"
+      required: [customerId, registrationNumber, make, model, year, color, chassisNumber, logbookNumber, valuationAmount]
+
+    VehicleUpdate:
+      type: object
+      properties:
+        valuationAmount:
+          type: integer
+          minimum: 10000
+        logbookCustodyStatus:
+          $ref: "#/components/schemas/CustodyStatus"
+        trackerStatus:
+          $ref: "#/components/schemas/TrackerStatus"
+        color:
+          type: string
+
+    LoanStatus:
+      type: string
+      enum: [active, pending_approval, overdue, paid_off, declined, written_off]
+
+    LoanWithDetails:
+      type: object
+      properties:
+        id:
+          type: integer
+        loanNumber:
+          type: string
+        customerId:
+          type: integer
+        customerName:
+          type: string
+        customerPhone:
+          type: string
+        vehicleId:
+          type: integer
+        vehicleReg:
+          type: string
+        vehicleLabel:
+          type: string
+        vehicleValuation:
+          type: number
+        logbookCustodyStatus:
+          $ref: "#/components/schemas/CustodyStatus"
+        principalAmount:
+          type: number
+        interestRateMonthly:
+          type: number
+        termMonths:
+          type: integer
+        monthlyInstallment:
+          type: number
+        totalPayable:
+          type: number
+        amountPaid:
+          type: number
+        remainingBalance:
+          type: number
+        principalOutstanding:
+          type: number
+        arrearsAmount:
+          type: number
+        daysPastDue:
+          type: integer
+        ltvRatio:
+          type: number
+        status:
+          $ref: "#/components/schemas/LoanStatus"
+        disbursedAt:
+          type: ["string", "null"]
+        firstDueDate:
+          type: ["string", "null"]
+        nextDueDate:
+          type: ["string", "null"]
+        nextInstallmentAmount:
+          type: ["number", "null"]
+        closedAt:
+          type: ["string", "null"]
+        purpose:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        decisionReason:
+          type: ["string", "null"]
+        channel:
+          type: string
+        createdByName:
+          type: ["string", "null"]
+        approvedByName:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, loanNumber, customerId, customerName, customerPhone, vehicleId, vehicleReg, vehicleLabel, vehicleValuation, logbookCustodyStatus, principalAmount, interestRateMonthly, termMonths, monthlyInstallment, totalPayable, amountPaid, remainingBalance, principalOutstanding, arrearsAmount, daysPastDue, ltvRatio, status, disbursedAt, firstDueDate, nextDueDate, nextInstallmentAmount, closedAt, purpose, notes, decisionReason, channel, createdByName, approvedByName, createdAt]
+
+    LoanInput:
+      type: object
+      properties:
+        customerId:
+          type: integer
+        vehicleId:
+          type: integer
+        principalAmount:
+          type: integer
+          minimum: 1
+        interestRateMonthly:
+          type: number
+          minimum: 0
+        termMonths:
+          type: integer
+          minimum: 1
+        approveNow:
+          type: boolean
+        purpose:
+          type: string
+        notes:
+          type: string
+      required: [customerId, vehicleId, principalAmount, interestRateMonthly, termMonths]
+
+    ApproveLoanInput:
+      type: object
+      properties:
+        notes:
+          type: string
+        disbursedOn:
+          type: string
+          description: Date the money was paid out (YYYY-MM-DD). Defaults to today.
+
+    ReasonInput:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 3
+      required: [reason]
+
+    InstallmentStatus:
+      type: string
+      enum: [paid, due_next, upcoming, overdue]
+
+    ScheduleInstallment:
+      type: object
+      properties:
+        installmentNumber:
+          type: integer
+        dueDate:
+          type: string
+        amount:
+          type: number
+        principalPortion:
+          type: number
+        interestPortion:
+          type: number
+        paidAmount:
+          type: number
+        outstanding:
+          type: number
+        status:
+          $ref: "#/components/schemas/InstallmentStatus"
+        partiallyPaid:
+          type: boolean
+        loanNumber:
+          type: string
+      required: [installmentNumber, dueDate, amount, principalPortion, interestPortion, paidAmount, outstanding, status, partiallyPaid, loanNumber]
+
+    PaymentMethod:
+      type: string
+      enum: [mpesa, bank_transfer, card, cash]
+
+    PaymentStatus:
+      type: string
+      enum: [completed, pending, reversed, rejected]
+
+    PaymentWithDetails:
+      type: object
+      properties:
+        id:
+          type: integer
+        loanId:
+          type: integer
+        loanNumber:
+          type: string
+        customerId:
+          type: integer
+        customerName:
+          type: string
+        vehicleReg:
+          type: string
+        amount:
+          type: number
+        paymentMethod:
+          $ref: "#/components/schemas/PaymentMethod"
+        referenceCode:
+          type: string
+        paidAt:
+          type: string
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        notes:
+          type: ["string", "null"]
+        recordedByName:
+          type: ["string", "null"]
+        reversalReason:
+          type: ["string", "null"]
+        reversedAt:
+          type: ["string", "null"]
+      required: [id, loanId, loanNumber, customerId, customerName, vehicleReg, amount, paymentMethod, referenceCode, paidAt, status, notes, recordedByName, reversalReason, reversedAt]
+
+    PaymentInput:
+      type: object
+      properties:
+        loanId:
+          type: integer
+        amount:
+          type: integer
+          minimum: 1
+        paymentMethod:
+          $ref: "#/components/schemas/PaymentMethod"
+        referenceCode:
+          type: string
+        paidOn:
+          type: string
+          description: Date received (YYYY-MM-DD). Defaults to today; cannot be in the future.
+        notes:
+          type: string
+      required: [loanId, amount, paymentMethod]
+
+    MyPaymentInput:
+      type: object
+      properties:
+        loanId:
+          type: integer
+        amount:
+          type: integer
+          minimum: 1
+        paymentMethod:
+          type: string
+          enum: [mpesa, bank_transfer]
+        referenceCode:
+          type: string
+          minLength: 6
+      required: [loanId, amount, paymentMethod, referenceCode]
+
+    MyApplicationInput:
+      type: object
+      properties:
+        vehicleId:
+          type: integer
+        principalAmount:
+          type: integer
+          minimum: 1
+        termMonths:
+          type: integer
+          minimum: 1
+        purpose:
+          type: string
+      required: [vehicleId, principalAmount, termMonths]
+
+    SignupInfo:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        minPrincipal:
+          type: integer
+        maxPrincipal:
+          type: integer
+        minTermMonths:
+          type: integer
+        maxTermMonths:
+          type: integer
+        defaultInterestRateMonthly:
+          type: number
+        maxLtvPercent:
+          type: integer
+        branchName:
+          type: string
+        supportPhone:
+          type: string
+      required: [enabled, minPrincipal, maxPrincipal, minTermMonths, maxTermMonths, defaultInterestRateMonthly, maxLtvPercent, branchName, supportPhone]
+
+    RegisterVehicle:
+      type: object
+      properties:
+        registrationNumber:
+          type: string
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        chassisNumber:
+          type: string
+        logbookNumber:
+          type: string
+        estimatedValue:
+          type: integer
+          minimum: 1
+      required: [registrationNumber, make, model, year, color, chassisNumber, logbookNumber, estimatedValue]
+
+    RegisterNeed:
+      type: object
+      properties:
+        principalAmount:
+          type: integer
+          minimum: 1
+        termMonths:
+          type: integer
+          minimum: 1
+        purpose:
+          type: string
+      required: [principalAmount, termMonths]
+
+    RegisterInput:
+      type: object
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        nationalId:
+          type: string
+        location:
+          type: string
+        occupation:
+          type: string
+        monthlyIncome:
+          type: integer
+          minimum: 0
+        kraPin:
+          type: string
+        password:
+          type: string
+        acceptTerms:
+          type: boolean
+        vehicle:
+          $ref: "#/components/schemas/RegisterVehicle"
+        need:
+          $ref: "#/components/schemas/RegisterNeed"
+      required: [fullName, email, phone, nationalId, location, password, acceptTerms, vehicle]
+
+    DocumentKind:
+      type: string
+      enum: [national_id_front, national_id_back, logbook, kra_pin, vehicle_photo, income_proof, other]
+
+    DocumentStatus:
+      type: string
+      enum: [pending, accepted, rejected]
+
+    Document:
+      type: object
+      properties:
+        id:
+          type: integer
+        customerId:
+          type: integer
+        vehicleId:
+          type: ["integer", "null"]
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
+        reviewNote:
+          type: ["string", "null"]
+        reviewedByName:
+          type: ["string", "null"]
+        reviewedAt:
+          type: ["string", "null"]
+        uploadedByName:
+          type: ["string", "null"]
+        uploadedByBorrower:
+          type: boolean
+        createdAt:
+          type: string
+      required: [id, customerId, vehicleId, kind, fileName, mimeType, sizeBytes, status, reviewNote, reviewedByName, reviewedAt, uploadedByName, uploadedByBorrower, createdAt]
+
+    DocumentUpload:
+      type: object
+      properties:
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        dataBase64:
+          type: string
+        vehicleId:
+          type: integer
+      required: [kind, fileName, mimeType, dataBase64]
+
+    DocumentReview:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [accepted, rejected]
+        note:
+          type: string
+      required: [status]
+
+    ContactKind:
+      type: string
+      enum: [call, sms, whatsapp, email, visit, note, message]
+
+    ContactEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        customerId:
+          type: integer
+        kind:
+          $ref: "#/components/schemas/ContactKind"
+        direction:
+          type: string
+          enum: [outbound, inbound, internal]
+        body:
+          type: string
+        outcome:
+          type: ["string", "null"]
+        visibleToBorrower:
+          type: boolean
+        createdByName:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+        readAt:
+          type: ["string", "null"]
+          description: When the other side opened the chat after this message (messages only)
+      required: [id, customerId, kind, direction, body, outcome, visibleToBorrower, createdByName, createdAt, readAt]
+
+    ContactInput:
+      type: object
+      properties:
+        kind:
+          $ref: "#/components/schemas/ContactKind"
+        body:
+          type: string
+        outcome:
+          type: string
+          enum: [reached, no_answer, call_back, wrong_number, promised_to_pay, visited]
+      required: [kind, body]
+
+    MyMessageInput:
+      type: object
+      properties:
+        body:
+          type: string
+      required: [body]
+
+    PortalAccess:
+      type: object
+      properties:
+        hasLogin:
+          type: boolean
+        email:
+          type: ["string", "null"]
+        active:
+          type: boolean
+        lastLoginAt:
+          type: ["string", "null"]
+      required: [hasLogin, email, active, lastLoginAt]
+
+    CustomerDetail:
+      type: object
+      properties:
+        customer:
+          $ref: "#/components/schemas/Customer"
+        vehicles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Vehicle"
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanWithDetails"
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWithDetails"
+        portalAccess:
+          $ref: "#/components/schemas/PortalAccess"
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+        contacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContactEntry"
+        missingDocuments:
+          type: array
+          description: Required document kinds not yet accepted
+          items:
+            $ref: "#/components/schemas/DocumentKind"
+        repayment:
+          $ref: "#/components/schemas/RepaymentBehaviour"
+        application:
+          $ref: "#/components/schemas/ApplicationProgress"
+      required: [customer, vehicles, loans, payments, portalAccess, documents, contacts, missingDocuments, repayment, application]
+
+    LoanDetail:
+      type: object
+      properties:
+        loan:
+          $ref: "#/components/schemas/LoanWithDetails"
+        customer:
+          $ref: "#/components/schemas/Customer"
+        vehicle:
+          $ref: "#/components/schemas/Vehicle"
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWithDetails"
+        schedule:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScheduleInstallment"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+        allowedActions:
+          type: array
+          items:
+            type: string
+            enum: [approve, decline, write_off, record_payment]
+        blockers:
+          type: array
+          description: Reasons the loan cannot be approved yet
+          items:
+            type: string
+        repayment:
+          $ref: "#/components/schemas/RepaymentBehaviour"
+      required: [loan, customer, vehicle, payments, schedule, history, allowedActions, blockers, repayment]
+
+    CustomerPortalSummary:
+      type: object
+      properties:
+        customer:
+          $ref: "#/components/schemas/Customer"
+        vehicles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Vehicle"
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanWithDetails"
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWithDetails"
+        totalOutstanding:
+          type: number
+        totalPaid:
+          type: number
+        totalBorrowed:
+          type: number
+        arrearsAmount:
+          type: number
+        amountDueNow:
+          type: number
+        nextPaymentAmount:
+          type: ["number", "null"]
+        nextPaymentDate:
+          type: ["string", "null"]
+        repaymentProgressPercent:
+          type: number
+        upcomingSchedule:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScheduleInstallment"
+        paybillNumber:
+          type: string
+        branchName:
+          type: string
+        supportPhone:
+          type: string
+        maxLtvPercent:
+          type: integer
+        defaultInterestRateMonthly:
+          type: number
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContactEntry"
+        missingDocuments:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocumentKind"
+      required: [documents, messages, missingDocuments, customer, vehicles, loans, payments, totalOutstanding, totalPaid, totalBorrowed, arrearsAmount, amountDueNow, nextPaymentAmount, nextPaymentDate, repaymentProgressPercent, upcomingSchedule, paybillNumber, branchName, supportPhone, maxLtvPercent, defaultInterestRateMonthly]
+
+    StatusBreakdownItem:
+      type: object
+      properties:
+        status:
+          type: string
+        count:
+          type: integer
+        amount:
+          type: number
+      required: [status, count, amount]
+
+    MonthlyCollectionItem:
+      type: object
+      properties:
+        month:
+          type: string
+        disbursed:
+          type: number
+        collected:
+          type: number
+      required: [month, disbursed, collected]
+
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+        actorName:
+          type: string
+        action:
+          type: string
+        entityType:
+          type: string
+        entityId:
+          type: ["integer", "null"]
+        summary:
+          type: string
+        amount:
+          type: ["number", "null"]
+        createdAt:
+          type: string
+      required: [id, actorName, action, entityType, entityId, summary, amount, createdAt]
+
+    DashboardSummary:
+      type: object
+      properties:
+        asOf:
+          type: string
+        principalOutstanding:
+          type: number
+        totalOutstanding:
+          type: number
+        totalCollected:
+          type: number
+        totalDisbursed:
+          type: number
+        arrearsAmount:
+          type: number
+        portfolioAtRisk30:
+          type: number
+          description: Percent of principal outstanding on loans more than 30 days late
+        activeLoansCount:
+          type: integer
+        overdueLoansCount:
+          type: integer
+        pendingApplicationsCount:
+          type: integer
+        pendingPaymentsCount:
+          type: integer
+        totalCustomersCount:
+          type: integer
+        logbooksInVaultCount:
+          type: integer
+        logbooksAwaitingVerification:
+          type: integer
+        newSignupsCount:
+          type: integer
+          description: Self sign-ups whose KYC is still pending
+        documentsToReviewCount:
+          type: integer
+        unreadMessagesCount:
+          type: integer
+        collectionRate:
+          type: number
+          description: Percent of amounts due to date that has been collected
+        averageLtv:
+          type: number
+        statusBreakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusBreakdownItem"
+        monthlyCollections:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthlyCollectionItem"
+        recentActivity:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+      required: [asOf, principalOutstanding, totalOutstanding, totalCollected, totalDisbursed, arrearsAmount, portfolioAtRisk30, activeLoansCount, overdueLoansCount, pendingApplicationsCount, pendingPaymentsCount, totalCustomersCount, logbooksInVaultCount, logbooksAwaitingVerification, newSignupsCount, documentsToReviewCount, unreadMessagesCount, collectionRate, averageLtv, statusBreakdown, monthlyCollections, recentActivity]
+
+    AgingBucket:
+      type: object
+      properties:
+        bucket:
+          type: string
+          enum: [current, "1-30", "31-60", "61-90", "90+"]
+        loanCount:
+          type: integer
+        principalOutstanding:
+          type: number
+        balance:
+          type: number
+        arrearsAmount:
+          type: number
+        sharePercent:
+          type: number
+      required: [bucket, loanCount, principalOutstanding, balance, arrearsAmount, sharePercent]
+
+    PortfolioLoanRow:
+      type: object
+      properties:
+        loanId:
+          type: integer
+        loanNumber:
+          type: string
+        customerId:
+          type: integer
+        customerName:
+          type: string
+        customerPhone:
+          type: string
+        vehicleReg:
+          type: string
+        disbursedOn:
+          type: ["string", "null"]
+        principalAmount:
+          type: number
+        amountPaid:
+          type: number
+        principalOutstanding:
+          type: number
+        balance:
+          type: number
+        arrearsAmount:
+          type: number
+        daysPastDue:
+          type: integer
+        bucket:
+          type: string
+        nextDueDate:
+          type: ["string", "null"]
+        status:
+          type: string
+        custodyStatus:
+          type: string
+        trackerStatus:
+          type: string
+      required: [loanId, loanNumber, customerId, customerName, customerPhone, vehicleReg, disbursedOn, principalAmount, amountPaid, principalOutstanding, balance, arrearsAmount, daysPastDue, bucket, nextDueDate, status, custodyStatus, trackerStatus]
+
+    PortfolioReport:
+      type: object
+      properties:
+        asOf:
+          type: string
+        openLoans:
+          type: integer
+        principalOutstanding:
+          type: number
+        balance:
+          type: number
+        arrearsAmount:
+          type: number
+        portfolioAtRisk30:
+          type: number
+        collateralValue:
+          type: number
+        aging:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgingBucket"
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortfolioLoanRow"
+      required: [asOf, openLoans, principalOutstanding, balance, arrearsAmount, portfolioAtRisk30, collateralValue, aging, loans]
+
+    DailyAmount:
+      type: object
+      properties:
+        date:
+          type: string
+        expected:
+          type: number
+        collected:
+          type: number
+      required: [date, expected, collected]
+
+    MethodAmount:
+      type: object
+      properties:
+        method:
+          type: string
+        count:
+          type: integer
+        amount:
+          type: number
+      required: [method, count, amount]
+
+    CollectionsReport:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        expected:
+          type: number
+          description: Installment amounts falling due in the period
+        collected:
+          type: number
+        collectionRate:
+          type: number
+        paymentsCount:
+          type: integer
+        reversedAmount:
+          type: number
+        pendingAmount:
+          type: number
+        byMethod:
+          type: array
+          items:
+            $ref: "#/components/schemas/MethodAmount"
+        daily:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyAmount"
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWithDetails"
+      required: [from, to, expected, collected, collectionRate, paymentsCount, reversedAmount, pendingAmount, byMethod, daily, payments]
+
+    DisbursementsReport:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        count:
+          type: integer
+        principal:
+          type: number
+        expectedInterest:
+          type: number
+        averageLtv:
+          type: number
+        averageRate:
+          type: number
+        applicationsReceived:
+          type: integer
+        applicationsDeclined:
+          type: integer
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanWithDetails"
+      required: [from, to, count, principal, expectedInterest, averageLtv, averageRate, applicationsReceived, applicationsDeclined, loans]

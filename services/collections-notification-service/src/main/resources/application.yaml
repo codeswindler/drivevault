@@ -1,0 +1,62 @@
+# collections-notification-service
+# All connection settings come from environment variables. The defaults below are
+# development-only values for the local Docker Compose stack (see docker-compose.dev.yml);
+# they are not production credentials.
+spring:
+  application:
+    name: collections-notification-service
+  datasource:
+    url: ${NOTIFICATIONS_DB_URL:jdbc:postgresql://localhost:5433/logbook_loans}
+    username: ${NOTIFICATIONS_DB_USER:postgres}
+    password: ${NOTIFICATIONS_DB_PASSWORD:}
+  flyway:
+    # This service owns only the "notifications" schema; the loan API owns "public".
+    schemas: notifications
+    default-schema: notifications
+    create-schemas: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    listener:
+      simple:
+        acknowledge-mode: auto        # ack after the listener returns; nack on exception
+        default-requeue-rejected: false  # a rejected message goes to the dead-letter queue, never loops
+        prefetch: 10
+        retry:
+          enabled: true
+          max-retries: 3              # transient failures (e.g. database down): 1 try + 3 retries, then DLQ
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 10s
+
+server:
+  address: ${NOTIFICATIONS_BIND_ADDRESS:127.0.0.1}
+  port: ${NOTIFICATIONS_PORT:8090}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+notifications:
+  # Read-only job listing at /internal/notification-jobs. Off unless explicitly enabled
+  # (the local dev script enables it); the server binds to 127.0.0.1 by default.
+  inspection-enabled: ${NOTIFICATIONS_INSPECTION_ENABLED:false}
+  exchange: drivevault.events
+  queue: notifications.loan-events
+  dead-letter-exchange: drivevault.events.dlx
+  dead-letter-queue: notifications.loan-events.dlq
+
+logging:
+  level:
+    root: INFO
+    # Spring's handler would print a stack trace per rejected message; DeadLetterRecoverer
+    # and LoanEventListener already log the message ID and reason without the body.
+    org.springframework.amqp.rabbit.listener.ConditionalRejectingErrorHandler: ERROR

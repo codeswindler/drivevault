@@ -1,0 +1,30 @@
+# Local development only. Not a production deployment.
+# Starts RabbitMQ for the loan-events outbox and the collections-notification-service.
+# The PostgreSQL database keeps running as the existing logbook-loans-db container (see README).
+#
+# Ports are bound to 127.0.0.1 so neither AMQP nor the management screen is reachable
+# from other machines. The default credentials are development-only placeholders;
+# override them with RABBITMQ_DEV_USER / RABBITMQ_DEV_PASSWORD. Use TLS and managed
+# secrets for any real broker.
+name: drivevault-dev
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: logbook-loans-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEV_USER:-drivevault}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEV_PASSWORD:-drivevault-dev-only}
+    ports:
+      - "127.0.0.1:5672:5672"     # AMQP
+      - "127.0.0.1:15672:15672"   # management UI: http://localhost:15672
+    volumes:
+      - logbook-loans-rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  logbook-loans-rabbitmq:
