@@ -75,12 +75,12 @@ export function MpesaConnectionPanel() {
             <option value="till">Till (Buy Goods)</option>
           </NativeSelect>
         </Field>
-        <label className="flex items-center justify-between gap-3 rounded-xl border bg-slate-50/60 px-4 self-end h-10 cursor-pointer">
-          <span className="text-sm font-medium">Borrowers can pay by prompt</span>
-          <button type="button" role="switch" aria-checked={f.stkEnabled} data-testid="switch-stk" onClick={() => set("stkEnabled")(!f.stkEnabled)} className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", f.stkEnabled ? "bg-emerald-500" : "bg-slate-300")}>
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-slate-50/60 px-4 self-end h-10">
+          <span id="label-stk-enabled" className="text-sm font-medium">Borrowers can pay by prompt</span>
+          <button type="button" role="switch" aria-labelledby="label-stk-enabled" aria-checked={f.stkEnabled} data-testid="switch-stk" onClick={() => set("stkEnabled")(!f.stkEnabled)} className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", f.stkEnabled ? "bg-emerald-500" : "bg-slate-300")}>
             <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", f.stkEnabled ? "left-[22px]" : "left-0.5")} />
           </button>
-        </label>
+        </div>
         <Field label={f.shortcodeType === "till" ? "Store number" : "Paybill number"} hint={f.shortcodeType === "till" ? "The head office (store) number Safaricom gave you." : "Borrowers use their loan number as the account."}>
           <input data-testid="input-gateway-shortcode" className={cn(inputCls, "font-num")} value={f.shortcode} onChange={(e) => set("shortcode")(e.target.value.replace(/\D/g, ""))} placeholder={f.environment === "sandbox" ? "174379" : ""} />
         </Field>

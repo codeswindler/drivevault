@@ -29,7 +29,7 @@ import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Field, NativeSelect, inputCls, useRefreshAll, AnimatedNumber, Plate } from "@/components/kit";
-import { kes, estimate, nairobiToday, METHOD_LABEL } from "@/lib/format";
+import { kes, estimate, nairobiToday, METHOD_LABEL, isEmail } from "@/lib/format";
 import { errMsg, useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +69,7 @@ export function CustomerDialog({ open, onOpenChange, customer }: { open: boolean
   }, [open, customer?.id]);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   const scoreOk = !isApprover || (Number(f.creditScore) >= 300 && Number(f.creditScore) <= 850);
-  const valid = f.fullName.trim().length >= 2 && /^\S+@\S+\.\S+$/.test(f.email.trim()) && f.phone.replace(/\D/g, "").length >= 9 && f.nationalId.trim().length >= 5 && f.location.trim().length >= 2 && scoreOk;
+  const valid = f.fullName.trim().length >= 2 && isEmail(f.email.trim()) && f.phone.replace(/\D/g, "").length >= 9 && f.nationalId.trim().length >= 5 && f.location.trim().length >= 2 && scoreOk;
   const pending = create.isPending || update.isPending;
 
   const submit = () => {

@@ -20,6 +20,9 @@ spec:
     - name: smoke
       image: busybox:1.37
       securityContext: {{- include "drivevault.containerSecurity" . | nindent 8 }}
+      resources:
+        requests: { cpu: 10m, memory: 16Mi, ephemeral-storage: 8Mi }
+        limits: { cpu: 100m, memory: 32Mi, ephemeral-storage: 16Mi }
       command:
         - sh
         - -c
@@ -28,4 +31,6 @@ spec:
           for i in $(seq 1 30); do wget -T 3 -qO- http://drivevault-api:8080/api/healthz && break; sleep 2; done
           wget -T 5 -qO- http://drivevault-api:8080/api/healthz | grep -q '"ok"'
           wget -T 5 -qO- http://drivevault-portal/ | grep -q '<div id="root">'
+          # The portal must proxy /api to the API (catches a broken nginx config).
+          wget -T 5 -qO- http://drivevault-portal/api/healthz | grep -q '"ok"'
           echo smoke-ok

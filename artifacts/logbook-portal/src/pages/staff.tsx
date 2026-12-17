@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { errMsg, useAuth, ROLE_LABEL } from "@/lib/auth";
-import { ago, initials } from "@/lib/format";
+import { ago, initials, isEmail } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PermissionsMatrix } from "@/components/permissions";
 
@@ -93,7 +93,7 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const { toast } = useToast();
   const [f, setF] = useState({ fullName: "", email: "", role: "officer" as StaffRole, password: "" });
   const pErr = f.password ? passwordProblem(f.password) : null;
-  const valid = f.fullName.trim().length >= 2 && /^\S+@\S+\.\S+$/.test(f.email.trim()) && !passwordProblem(f.password);
+  const valid = f.fullName.trim().length >= 2 && isEmail(f.email.trim()) && !passwordProblem(f.password);
   const submit = () => create.mutate({ data: { ...f, fullName: f.fullName.trim(), email: f.email.trim() } }, {
     onSuccess: (u) => { refresh(); toast({ title: "Staff login created", description: `${u.fullName} must set their own password on first sign-in.` }); setF({ fullName: "", email: "", role: "officer", password: "" }); onOpenChange(false); },
     onError: (e) => toast({ title: "Could not add", description: errMsg(e), variant: "destructive" }),

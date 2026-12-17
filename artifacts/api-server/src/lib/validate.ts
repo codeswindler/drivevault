@@ -12,7 +12,7 @@ export function normalizePhone(raw: string): string {
 
 export function normalizeEmail(raw: string): string {
   const e = raw.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw badRequest("Enter a valid email address");
+  if (!isEmail(e)) throw badRequest("Enter a valid email address");
   return e;
 }
 
@@ -34,4 +34,21 @@ export function normalizePlate(raw: string): string {
 export function cleanText(raw: string | undefined | null, max = 500): string | null {
   const t = (raw ?? "").trim();
   return t ? t.slice(0, max) : null;
+}
+
+/** Linear-time email shape check: one "@", no spaces, and a dot inside the domain. */
+export function isEmail(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@")) return false;
+  const domain = value.slice(at + 1);
+  const dot = domain.lastIndexOf(".");
+  return dot > 0 && dot < domain.length - 1;
+}
+
+/** Removes trailing slashes without a backtracking regular expression. */
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end--;
+  return value.slice(0, end);
 }

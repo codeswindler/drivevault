@@ -125,7 +125,7 @@ export const outboxEventsWritten = new client.Counter({
 
 /** Registered by the outbox relay: called on each scrape to report the backlog. */
 export function registerOutboxBacklogGauge(read: () => Promise<{ pending: number; oldestAgeSeconds: number }>) {
-  new client.Gauge({
+  const pendingGauge = new client.Gauge({
     name: "outbox_pending_events",
     help: "Events waiting in the outbox to be published",
     registers: [registry],
@@ -133,7 +133,7 @@ export function registerOutboxBacklogGauge(read: () => Promise<{ pending: number
       this.set((await read()).pending);
     },
   });
-  new client.Gauge({
+  const ageGauge = new client.Gauge({
     name: "outbox_oldest_pending_age_seconds",
     help: "Age of the oldest unpublished outbox event (0 when none)",
     registers: [registry],
@@ -141,6 +141,7 @@ export function registerOutboxBacklogGauge(read: () => Promise<{ pending: number
       this.set((await read()).oldestAgeSeconds);
     },
   });
+  return { pendingGauge, ageGauge };
 }
 
 /* --------------------------------------------------------------- middleware */

@@ -205,7 +205,7 @@ function DocSlot({ kind, doc, required, mode, customerId, vehicleId }: { kind: D
         {mode === "staff" && doc?.status === "pending" && !canReview && <div className="text-[11px] text-slate-500">You uploaded this. A colleague must check it.</div>}
         {rejecting && (
           <div className="space-y-2">
-            <input autoFocus data-testid={`input-reject-note-${kind}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should the borrower fix?" className={cn(inputCls, "h-8 text-xs")} />
+            <input data-testid={`input-reject-note-${kind}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should the borrower fix?" className={cn(inputCls, "h-8 text-xs")} />
             <div className="flex gap-2">
               <button onClick={() => decide("rejected")} disabled={!note.trim() || review.isPending} className="flex-1 rounded-lg bg-rose-600 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Reject and tell borrower</button>
               <button onClick={() => setRejecting(false)} className="rounded-lg px-2 text-xs text-slate-500">Cancel</button>

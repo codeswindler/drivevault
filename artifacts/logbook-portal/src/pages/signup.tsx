@@ -7,7 +7,7 @@ import { useRegister, useGetSignupInfo, getGetMeQueryKey } from "@workspace/api-
 import { Field, inputCls } from "@/components/kit";
 import { errMsg, forgetOtherQueries } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { estimate, kes } from "@/lib/format";
+import { estimate, kes, isEmail } from "@/lib/format";
 
 const STEPS = [
   { key: "you", label: "About you", icon: UserRound },
@@ -50,7 +50,7 @@ export default function Signup() {
     if (i === 0) {
       if (f.fullName.trim().split(/\s+/).length < 2) return "Enter your full name as it appears on your ID";
       if (digits(f.phone).toString().length < 9) return "Enter your mobile number, e.g. 0712 345 678";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return "Enter a valid email address";
+      if (!isEmail(f.email.trim())) return "Enter a valid email address";
       if (!/^[A-Za-z0-9]{5,12}$/.test(f.nationalId.replace(/\s/g, ""))) return "National ID should be 5 to 12 letters or digits";
       if (f.location.trim().length < 2) return "Enter where you live or work";
       if (f.kraPin.trim() && !/^[A-Za-z]\d{9}[A-Za-z]$/.test(f.kraPin.trim())) return "KRA PIN looks wrong, e.g. A012345678Z";
@@ -143,7 +143,7 @@ export default function Signup() {
           <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.2 }} className="grid gap-4 sm:grid-cols-2">
             {step === 0 && (
               <>
-                <Wide><Field label="Full name"><input data-testid="input-full-name" autoComplete="name" value={f.fullName} onChange={set("fullName")} className={inputCls} autoFocus /></Field></Wide>
+                <Wide><Field label="Full name"><input data-testid="input-full-name" autoComplete="name" value={f.fullName} onChange={set("fullName")} className={inputCls} /></Field></Wide>
                 <Field label="Mobile number"><input data-testid="input-phone" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" value={f.phone} onChange={set("phone")} className={inputCls} /></Field>
                 <Field label="Email"><input data-testid="input-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} className={inputCls} /></Field>
                 <Field label="National ID number"><input data-testid="input-national-id" value={f.nationalId} onChange={set("nationalId")} className={inputCls} /></Field>
@@ -155,7 +155,7 @@ export default function Signup() {
             )}
             {step === 1 && (
               <>
-                <Field label="Number plate"><input data-testid="input-plate" placeholder="KDB 774Q" value={f.registrationNumber} onChange={set("registrationNumber")} className={cn(inputCls, "uppercase font-num")} autoFocus /></Field>
+                <Field label="Number plate"><input data-testid="input-plate" placeholder="KDB 774Q" value={f.registrationNumber} onChange={set("registrationNumber")} className={cn(inputCls, "uppercase font-num")} /></Field>
                 <Field label="Year of manufacture"><input data-testid="input-year" inputMode="numeric" placeholder="2018" value={f.year} onChange={set("year")} className={cn(inputCls, "font-num")} /></Field>
                 <Field label="Make"><input data-testid="input-make" placeholder="Toyota" value={f.make} onChange={set("make")} className={inputCls} /></Field>
                 <Field label="Model"><input data-testid="input-model" placeholder="Fielder" value={f.model} onChange={set("model")} className={inputCls} /></Field>
@@ -168,7 +168,7 @@ export default function Signup() {
             {step === 2 && (
               <>
                 <Field label="Amount (KES)" hint={limits ? `Up to ${kes(Math.min(maxByValue, limits.maxPrincipal))} against this vehicle` : undefined}>
-                  <input data-testid="input-amount" inputMode="numeric" value={f.principalAmount} onChange={setMoney("principalAmount")} className={cn(inputCls, "font-num text-base")} autoFocus />
+                  <input data-testid="input-amount" inputMode="numeric" value={f.principalAmount} onChange={setMoney("principalAmount")} className={cn(inputCls, "font-num text-base")} />
                 </Field>
                 <Field label="Repay over (months)">
                   <select data-testid="select-term" value={f.termMonths} onChange={set("termMonths")} className={cn(inputCls, "cursor-pointer")}>
@@ -195,7 +195,7 @@ export default function Signup() {
             {step === 3 && (
               <>
                 <Wide><Field label="Login email"><input value={f.email} disabled className={cn(inputCls, "opacity-70")} /></Field></Wide>
-                <Field label="Password" hint="At least 8 characters, with letters and numbers"><input data-testid="input-password" type="password" autoComplete="new-password" value={f.password} onChange={set("password")} className={inputCls} autoFocus /></Field>
+                <Field label="Password" hint="At least 8 characters, with letters and numbers"><input data-testid="input-password" type="password" autoComplete="new-password" value={f.password} onChange={set("password")} className={inputCls} /></Field>
                 <Field label="Confirm password"><input data-testid="input-confirm" type="password" autoComplete="new-password" value={f.confirm} onChange={set("confirm")} className={inputCls} /></Field>
                 <Wide>
                   <label className="flex items-start gap-3 rounded-xl border border-border bg-white p-3 text-sm cursor-pointer">

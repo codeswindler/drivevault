@@ -10,13 +10,13 @@ export function kes(n: number | null | undefined, compact = false): string {
 export function fmtDate(s: string | null | undefined, pattern = "d MMM yyyy"): string {
   if (!s) return "—";
   const d = new Date(s);
-  return isNaN(d.getTime()) ? "—" : format(d, pattern);
+  return Number.isNaN(d.getTime()) ? "—" : format(d, pattern);
 }
 
 export function ago(s: string | null | undefined): string {
   if (!s) return "";
   const d = new Date(s);
-  return isNaN(d.getTime()) ? "" : formatDistanceToNow(d, { addSuffix: true });
+  return Number.isNaN(d.getTime()) ? "" : formatDistanceToNow(d, { addSuffix: true });
 }
 
 /** The API sends every ratio as a percent already (62.5 means 62.5%). */
@@ -131,4 +131,14 @@ export function downloadCsv(filename: string, header: string[], rows: (string | 
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Linear-time email shape check (matches the API's rule): one "@", no spaces, a dot in the domain. */
+export function isEmail(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@")) return false;
+  const domain = value.slice(at + 1);
+  const dot = domain.lastIndexOf(".");
+  return dot > 0 && dot < domain.length - 1;
 }

@@ -68,7 +68,7 @@ export default function Login() {
             <p className="text-sm text-muted-foreground mt-1">Use the email and password your branch gave you.</p>
           </div>
           <Field label="Email">
-            <input data-testid="input-email" type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
+            <input data-testid="input-email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Password">
             <input data-testid="input-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} />

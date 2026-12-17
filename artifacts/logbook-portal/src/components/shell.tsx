@@ -135,7 +135,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </header>
         {open && (
           <div className="fixed inset-0 z-50 lg:hidden">
-            <div className="absolute inset-0 bg-ink/50" onClick={() => setOpen(false)} />
+            <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/50 cursor-default" onClick={() => setOpen(false)} />
             <motion.aside initial={{ x: -280 }} animate={{ x: 0 }} className="absolute left-0 top-0 bottom-0 w-64 bg-sidebar p-5 overflow-y-auto">
               <div className="flex justify-between items-center mb-8"><Logo light /><button onClick={() => setOpen(false)} className="text-parchment"><X className="h-5 w-5" /></button></div>
               {nav}

@@ -39,7 +39,7 @@ export function ReasonDialog({
           {children}
           {needReason && (
             <Field label="Reason" hint="Saved in the audit trail with your name.">
-              <textarea data-testid="input-reason" autoFocus rows={3} maxLength={300} className={cn(inputCls, "h-auto py-2")} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} />
+              <textarea data-testid="input-reason" rows={3} maxLength={300} className={cn(inputCls, "h-auto py-2")} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} />
             </Field>
           )}
         </div>

@@ -169,7 +169,7 @@ function ConfirmValuation({ v }: { v: Vehicle }) {
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
       <div className="text-[11px] font-semibold text-amber-900">Value after inspection (KES)</div>
       <div className="flex gap-2">
-        <input data-testid={`input-valuation-${v.id}`} autoFocus inputMode="numeric" value={val} onChange={(e) => setVal((Number(e.target.value.replace(/[^\d]/g, "")) || 0).toLocaleString("en-KE"))} className={cn(inputCls, "h-8 bg-white font-num text-xs")} />
+        <input data-testid={`input-valuation-${v.id}`} inputMode="numeric" value={val} onChange={(e) => setVal((Number(e.target.value.replace(/[^\d]/g, "")) || 0).toLocaleString("en-KE"))} className={cn(inputCls, "h-8 bg-white font-num text-xs")} />
         <button data-testid={`button-save-valuation-${v.id}`}
           disabled={amount < 50_000 || update.isPending}
           onClick={() => update.mutate({ id: v.id, data: { valuationAmount: amount } }, {

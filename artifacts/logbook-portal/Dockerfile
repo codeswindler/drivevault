@@ -15,9 +15,10 @@ LABEL org.opencontainers.image.title="drivevault-portal" \
       org.opencontainers.image.source="https://github.com/codeswindler/drivevault"
 # Pick up Alpine security fixes published after the base image was built.
 USER root
-RUN apk upgrade --no-cache
-COPY --chown=nginx:nginx artifacts/logbook-portal/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=build --chown=nginx:nginx /src/artifacts/logbook-portal/dist/public /usr/share/nginx/html
+RUN apk upgrade --no-cache && mkdir -p /etc/nginx/templates
+COPY --chmod=0444 artifacts/logbook-portal/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+# Owned by root and not writable by the nginx user, so a compromised worker cannot alter the site.
+COPY --from=build /src/artifacts/logbook-portal/dist/public /usr/share/nginx/html
 ENV API_UPSTREAM=http://drivevault-api:8080
 USER 101
 EXPOSE 8080

@@ -27,7 +27,7 @@ import { nairobiDate } from "./loan-engine";
 import { logger } from "./logger";
 import { decryptSecret } from "./secrets";
 import { getSettings } from "./settings";
-import { normalizePhone } from "./validate";
+import { normalizePhone, trimTrailingSlashes } from "./validate";
 
 const kes = (n: number) => `KES ${Math.round(n).toLocaleString("en-KE")}`;
 const PAYABLE = ["active", "overdue", "written_off"];
@@ -47,7 +47,7 @@ export async function getGatewayConfig(): Promise<GatewayConfigRecord> {
 }
 
 export function callbackUrls(cfg: GatewayConfigRecord) {
-  const base = (cfg.publicBaseUrl ?? "").replace(/\/+$/, "");
+  const base = trimTrailingSlashes(cfg.publicBaseUrl ?? "");
   // Deliberately no "mpesa" (or other words Safaricom blocks) anywhere in the path.
   const root = `${base}/api/hooks/pay/${cfg.callbackToken}`;
   return { stk: `${root}/stk`, confirmation: `${root}/confirm`, validation: `${root}/validate` };

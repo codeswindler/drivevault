@@ -55,15 +55,15 @@ export default function SettingsPage() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-5">
         <Panel title="Online sign-up">
-          <label className="mx-5 mb-5 flex items-center justify-between gap-4 rounded-xl border bg-slate-50/60 p-4 cursor-pointer">
+          <div className="mx-5 mb-5 flex items-center justify-between gap-4 rounded-xl border bg-slate-50/60 p-4">
             <span>
-              <span className="block text-sm font-semibold text-ink">Let new borrowers apply online</span>
+              <span id="label-self-signup" className="block text-sm font-semibold text-ink">Let new borrowers apply online</span>
               <span className="block text-xs text-slate-500">They create an account, enter their vehicle, upload ID and logbook and state the amount. Staff still verify everything before a loan is approved.</span>
             </span>
-            <button type="button" role="switch" aria-checked={f.selfSignupEnabled === "true"} data-testid="switch-self-signup" onClick={() => setF({ ...f, selfSignupEnabled: f.selfSignupEnabled === "true" ? "false" : "true" })} className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", f.selfSignupEnabled === "true" ? "bg-emerald-500" : "bg-slate-300")}>
+            <button type="button" role="switch" aria-labelledby="label-self-signup" aria-checked={f.selfSignupEnabled === "true"} data-testid="switch-self-signup" onClick={() => setF({ ...f, selfSignupEnabled: f.selfSignupEnabled === "true" ? "false" : "true" })} className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", f.selfSignupEnabled === "true" ? "bg-emerald-500" : "bg-slate-300")}>
               <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", f.selfSignupEnabled === "true" ? "left-[22px]" : "left-0.5")} />
             </button>
-          </label>
+          </div>
         </Panel>
         <Panel title="Risk limits">
           <div className="grid md:grid-cols-3 gap-4 px-5 pb-5">

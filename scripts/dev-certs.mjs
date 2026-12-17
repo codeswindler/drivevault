@@ -6,7 +6,7 @@
 //   node scripts/dev-certs.mjs --force   recreate
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,12 +21,29 @@ rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 
 // Prefer a local openssl; otherwise run it inside the RabbitMQ image, which ships one.
+// Resolve tools to absolute paths once, so a writable directory later on PATH cannot swap them.
+function findTool(name) {
+  const exts = process.platform === "win32" ? [".exe", ".cmd", ""] : [""];
+  for (const d of (process.env.PATH ?? "").split(delimiter)) {
+    if (!isAbsolute(d)) continue;
+    for (const ext of exts) {
+      const candidate = join(d, name + ext);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+const openssl = findTool("openssl");
+const docker = findTool("docker");
 let run;
 try {
-  execFileSync("openssl", ["version"], { stdio: "ignore" });
-  run = (args) => execFileSync("openssl", args, { cwd: dir, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
+  if (!openssl) throw new Error("no openssl");
+  execFileSync(openssl, ["version"], { stdio: "ignore" });
+  run = (args) => execFileSync(openssl, args, { cwd: dir, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
 } catch {
-  run = (args) => execFileSync("docker", ["run", "--rm", "-v", `${dir}:/certs`, "-w", "/certs", "rabbitmq:4-management", "openssl", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+  if (!docker) throw new Error("Neither openssl nor docker was found on PATH");
+  run = (args) => execFileSync(docker, ["run", "--rm", "-v", `${dir}:/certs`, "-w", "/certs", "rabbitmq:4-management", "openssl", ...args], { stdio: ["ignore", "ignore", "pipe"] });
 }
 
 writeFileSync(join(dir, "server.ext"), [

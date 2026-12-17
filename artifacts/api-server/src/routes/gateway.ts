@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, gatewayConfigTable } from "@workspace/db";
 import { actor, requireBorrower, requirePermission, requireStaff } from "../lib/auth";
 import { audit } from "../lib/audit";
+import { trimTrailingSlashes } from "../lib/validate";
 import { forgetTokens, accessToken } from "../lib/daraja";
 import {
   assignReceipt,
@@ -82,7 +83,7 @@ router.put("/gateway", requirePermission("settings.manage"), async (req, res) =>
     }
   }
   if (b.publicBaseUrl !== undefined) {
-    const v = (str(b.publicBaseUrl, 200) ?? "").replace(/\/+$/, "");
+    const v = trimTrailingSlashes(str(b.publicBaseUrl, 200) ?? "");
     if (v) {
       const p = urlProblem(`${v}/api/hooks/pay/x/stk`, (patch.environment ?? cfg.environment) === "production");
       if (p) throw badRequest(p);

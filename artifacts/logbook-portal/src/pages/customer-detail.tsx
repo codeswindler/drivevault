@@ -725,7 +725,7 @@ function PortalAccessCard({ data }: { data: CustomerDetailData }) {
             <span className="text-muted-foreground font-sans">Email</span><span>{issued.email}</span>
             <span className="text-muted-foreground font-sans">Temporary password</span>
             <span className="flex items-center gap-2"><span data-testid="text-temp-password">{issued.password}</span>
-              <button className="text-blue-600 hover:text-blue-800" onClick={() => { navigator.clipboard?.writeText(issued.password); toast({ title: "Copied" }); }}><Copy className="h-3.5 w-3.5" /></button>
+              <button className="text-blue-600 hover:text-blue-800" onClick={() => { navigator.clipboard?.writeText(issued.password).then(() => toast({ title: "Copied" }), () => toast({ title: "Could not copy", description: "Select the password and copy it by hand." })); }}><Copy className="h-3.5 w-3.5" /></button>
             </span>
           </div>
           <div className="text-xs text-amber-800 mt-2">They will be asked to choose their own password the first time they sign in.</div>

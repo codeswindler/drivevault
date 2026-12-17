@@ -107,7 +107,7 @@ export function MpesaPayDialog({ open, onOpenChange, loanId: presetLoan }: { ope
                 <button type="button" data-testid="choice-other" onClick={() => setChoice("other")} className={cn("rounded-xl border p-3 text-left transition", choice === "other" ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "bg-white hover:border-slate-300")}>
                   <div className="text-xs text-muted-foreground">Another amount</div>
                   {choice === "other" ? (
-                    <input autoFocus data-testid="input-pay-amount" inputMode="numeric" className="mt-0.5 w-full bg-transparent font-num font-semibold text-lg outline-none" placeholder="KES" value={other} onChange={(e) => setOther(e.target.value.replace(/[^\d,]/g, ""))} />
+                    <input data-testid="input-pay-amount" inputMode="numeric" className="mt-0.5 w-full bg-transparent font-num font-semibold text-lg outline-none" placeholder="KES" value={other} onChange={(e) => setOther(e.target.value.replace(/[^\d,]/g, ""))} />
                   ) : <div className="font-semibold text-lg text-slate-400">Choose</div>}
                 </button>
               </div>

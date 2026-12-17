@@ -23,8 +23,9 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci-only
           POSTGRES_DB: logbook_ci_test
+          # Throwaway container reachable only from this job: no password needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 20
@@ -35,7 +36,7 @@ jobs:
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       # Throwaway CI services; not real credentials.
-      DATABASE_URL: postgres://ci:ci-only@localhost:5432/logbook_ci_test
+      DATABASE_URL: postgres://ci@localhost:5432/logbook_ci_test
       REDIS_URL: redis://localhost:6379
       SECRETS_KEY: ci-only-not-a-secret
     steps:
