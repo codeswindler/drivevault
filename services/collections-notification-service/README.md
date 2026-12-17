@@ -24,6 +24,28 @@ notifications.loan-events (durable queue) ──rejected──> drivevault.event
 notifications.notification_jobs (one row per event)
 ```
 
+## Code structure (hexagonal / ports and adapters)
+
+```
+domain/                 pure Java, no framework: LoanEvent, EventDetails (sealed), Money,
+                        LoanReference, NotificationJob (aggregate), NotificationPolicy
+application/port/in     use cases: RecordNotificationUseCase, ListNotificationJobsQuery
+application/port/out    NotificationJobStore
+application/service     NotificationService (framework-free, wired in config/)
+adapter/in/amqp         RabbitMQ listener, strict message parser (anti-corruption layer),
+                        retry policy, dead-letter recoverer, topology, metrics
+adapter/in/web          read-only inspection endpoint + OpenAPI config
+adapter/out/persistence JDBC store over the service-owned `notifications` schema
+```
+
+`ArchitectureTest` (ArchUnit) fails the build if the domain or application layer imports
+Spring, Jackson or JDBC, or if adapters depend on each other.
+
+API docs: Swagger UI at `http://127.0.0.1:8090/swagger-ui/index.html`, OpenAPI JSON at
+`/v3/api-docs`. The main DriveVault API serves its own OpenAPI 3.1 contract at
+`/api/openapi.yaml` and Swagger UI at `/api/docs` (off in production unless
+`API_DOCS_ENABLED=true`).
+
 ## Event contract (version 1)
 
 ```json

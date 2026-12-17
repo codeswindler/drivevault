@@ -27,8 +27,11 @@ async function buildAll() {
     // Examples of unbundleable packages:
     // - uses native modules and loads them dynamically (e.g. sharp)
     // - use path traversal to read files (e.g. @google-cloud/secret-manager loads sibling .proto files)
+    // The OpenAPI spec is embedded so the bundle can serve its own docs.
+    loader: { ".yaml": "text" },
     external: [
       "*.node",
+      "swagger-ui-dist",
       "sharp",
       "better-sqlite3",
       "sqlite3",

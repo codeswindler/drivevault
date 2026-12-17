@@ -1,3 +1,4 @@
+import docsRouter, { docsEnabled } from "./docs";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -14,6 +15,7 @@ import gatewayRouter from "./gateway";
 const router: IRouter = Router();
 
 router.use(healthRouter);
+if (docsEnabled()) router.use(docsRouter);
 router.use(authRouter);
 router.use(usersRouter);
 router.use(customersRouter);
