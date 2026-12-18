@@ -3,7 +3,8 @@ import { logger } from "./lib/logger";
 import { purgeExpiredSessions } from "./lib/auth";
 import { ensureLoansCurrent } from "./lib/loan-service";
 import { seedIfEmpty } from "./lib/seed";
-import { startOutboxRelay } from "./lib/outbox-relay";
+import { startOutboxRelay, stopOutboxRelay } from "./lib/outbox-relay";
+import { shutdownTelemetry } from "./lib/telemetry";
 import { startRateLimitStore } from "./lib/rate-limit";
 
 const rawPort = process.env["API_PORT"] ?? process.env["PORT"] ?? "8080";
@@ -39,6 +40,22 @@ async function start() {
   // (60s on AWS ALB) so the server never closes a socket the client is about to reuse.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+
+  // Graceful shutdown (Kubernetes sends SIGTERM): stop taking requests, let in-flight ones
+  // finish, stop the relay, flush traces, then exit. Force-exit if that takes too long.
+  let stopping = false;
+  const shutdown = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info({ signal }, "Shutting down");
+    setTimeout(() => process.exit(1), 20_000).unref();
+    server.close(() => {
+      Promise.allSettled([stopOutboxRelay(), shutdownTelemetry()]).finally(() => process.exit(0));
+    });
+    server.closeIdleConnections();
+  };
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
 }
 
 start().catch((err) => {

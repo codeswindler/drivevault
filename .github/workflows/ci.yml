@@ -48,15 +48,37 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
-      - run: pnpm run test
       - run: pnpm run build
       - run: pnpm run db:push
+      # Unit and end-to-end tests run with V8 coverage on; the API flushes its coverage when it
+      # receives SIGTERM, then c8 maps it back to the TypeScript sources for SonarCloud.
+      - name: Unit tests
+        run: pnpm run test
+        env:
+          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/v8
       - name: API and MCP end-to-end tests (Redis-backed rate limits)
+        env:
+          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/v8
         run: |
-          (cd artifacts/api-server && DEMO_STK_DELAY_MS=1500 node --enable-source-maps ./dist/index.mjs > ../../api.log 2>&1 &)
-          for i in $(seq 1 60); do curl -sf http://localhost:8080/api/healthz && break; sleep 1; done
+          cd artifacts/api-server
+          DEMO_STK_DELAY_MS=1500 node --enable-source-maps ./dist/index.mjs > ../../api.log 2>&1 &
+          API_PID=$!
+          cd ../..
+          for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/healthz && break; sleep 1; done
           pnpm run test:e2e
           API_URL=http://localhost:8080/api pnpm --filter @workspace/mcp-server run test:e2e
+          kill -TERM "$API_PID"
+          wait "$API_PID"
+          grep -q "Shutting down" api.log
+      - name: Coverage report
+        run: >-
+          pnpm exec c8 report --temp-directory coverage/v8 --reports-dir coverage
+          --reporter=lcov --reporter=text-summary
+          --include "artifacts/api-server/src/**" --include "artifacts/mcp-server/src/**" --exclude "**/*.test.ts"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-coverage
+          path: coverage/lcov.info
       - name: API log on failure
         if: failure()
         run: tail -n 200 api.log
@@ -143,3 +165,36 @@ jobs:
         with:
           sarif_file: trivy-${{ matrix.name }}.sarif
           category: trivy-image-${{ matrix.name }}
+
+  sonarcloud:
+    name: SonarCloud quality gate
+    needs: node
+    runs-on: ubuntu-latest
+    # Runs once the repository owner adds a SONAR_TOKEN secret.
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SONAR_TOKEN != ''
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: env.SONAR_TOKEN != ''
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build Java classes and coverage for Sonar
+        if: env.SONAR_TOKEN != ''
+        working-directory: services/collections-notification-service
+        run: sh ./mvnw -B verify
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.SONAR_TOKEN != ''
+        with:
+          name: node-coverage
+          path: coverage
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        if: env.SONAR_TOKEN != ''
+      - name: Not configured
+        if: env.SONAR_TOKEN == ''
+        run: echo "SonarCloud skipped - add the SONAR_TOKEN repository secret to enable it."

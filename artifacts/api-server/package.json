@@ -8,7 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --env-file-if-exists=../../.env --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test src/lib/loan-engine.test.ts src/lib/repayment-behaviour.test.ts",
+    "test": "node --import tsx --test src/lib/loan-engine.test.ts src/lib/repayment-behaviour.test.ts src/lib/validate.test.ts src/lib/telemetry.test.ts",
     "test:e2e": "node --import tsx --test --test-concurrency=1 e2e/api.e2e.ts",
     "test:events": "node --import tsx --test --test-concurrency=1 e2e/events.e2e.ts"
   },

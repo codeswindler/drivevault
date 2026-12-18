@@ -1,6 +1,6 @@
 # Security gates: static analysis (CodeQL), secret scanning (gitleaks), dependency and
 # misconfiguration scanning (Trivy filesystem: npm, Maven, Dockerfiles, Helm, Terraform),
-# dependency review on pull requests, and SonarCloud quality gate when configured.
+# and dependency review on pull requests. (SonarCloud runs in ci.yml, after the tests, to use their coverage.)
 name: Security
 
 on:
@@ -84,30 +84,3 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
-
-  sonarcloud:
-    name: SonarCloud quality gate
-    runs-on: ubuntu-latest
-    # Runs only once the repository owner adds a SONAR_TOKEN secret (see README).
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.SONAR_TOKEN != ''
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: env.SONAR_TOKEN != ''
-        with:
-          distribution: temurin
-          java-version: 21
-          cache: maven
-      - name: Build Java coverage for Sonar
-        if: env.SONAR_TOKEN != ''
-        working-directory: services/collections-notification-service
-        run: sh ./mvnw -B verify
-      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
-        if: env.SONAR_TOKEN != ''
-      - name: Not configured
-        if: env.SONAR_TOKEN == ''
-        run: echo "SonarCloud skipped - add the SONAR_TOKEN repository secret to enable it."
