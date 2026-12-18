@@ -193,8 +193,16 @@ jobs:
         with:
           name: node-coverage
           path: coverage
-      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+      # The official scanner image, run directly so its errors can be surfaced as annotations.
+      - name: SonarCloud scan
         if: env.SONAR_TOKEN != ''
+        run: |
+          set -o pipefail
+          docker run --rm -e SONAR_TOKEN -e SONAR_HOST_URL=https://sonarcloud.io \
+            -v "$PWD:/usr/src" -w /usr/src sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0 2>&1 | tee sonar.log
+      - name: Show scanner errors
+        if: failure() && env.SONAR_TOKEN != ''
+        run: grep -E "ERROR|Caused by" sonar.log | head -20 | sed 's/^/::error title=SonarCloud::/'
       - name: Not configured
         if: env.SONAR_TOKEN == ''
         run: echo "SonarCloud skipped - add the SONAR_TOKEN repository secret to enable it."
