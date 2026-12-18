@@ -17,6 +17,7 @@ import { normalizeEmail, normalizeNationalId, normalizePhone } from "../lib/vali
 import { formatUser } from "./users";
 import { contactsTable, documentsTable } from "@workspace/db";
 import { loadOnboarding, missingKycDocuments } from "../lib/onboarding";
+import { insertReturning, updateReturning } from "../lib/db-write";
 
 const router: IRouter = Router();
 
@@ -110,9 +111,7 @@ router.post("/customers", requirePermission("borrowers.manage"), async (req, res
     throw badRequest("Save the borrower first, then upload and accept both sides of their national ID before verifying KYC");
   }
   await assertUnique({ email, nationalId });
-  const [created] = await db
-    .insert(customersTable)
-    .values({
+  const [created] = await insertReturning(db, customersTable, {
       fullName: body.fullName.trim(),
       email,
       phone: normalizePhone(body.phone),
@@ -120,8 +119,7 @@ router.post("/customers", requirePermission("borrowers.manage"), async (req, res
       location: body.location.trim(),
       kycStatus: body.kycStatus ?? "pending",
       creditScore: body.creditScore ?? 650,
-    })
-    .returning();
+    });
   await audit(me, { action: "customer_created", entityType: "customer", entityId: created.id, summary: `Onboarded borrower ${created.fullName}` });
   res.status(201).json(formatCustomer(created));
 });
@@ -186,7 +184,7 @@ router.patch("/customers/:id", requireStaff, async (req, res) => {
   }
   await assertUnique({ email: patch.email, nationalId: patch.nationalId }, id);
 
-  const [updated] = await db.update(customersTable).set(patch).where(eq(customersTable.id, id)).returning();
+  const [updated] = await updateReturning(db, customersTable, patch, eq(customersTable.id, id));
   if (patch.kycStatus && patch.kycStatus !== existing.kycStatus) {
     await audit(me, { action: "kyc_changed", entityType: "customer", entityId: id, summary: `KYC for ${updated.fullName}: ${existing.kycStatus} → ${patch.kycStatus}` });
   }
@@ -237,17 +235,10 @@ router.post("/customers/:id/portal-access", requirePermission("borrowers.manage"
 
   let user;
   if (existing) {
-    [user] = await db
-      .update(usersTable)
-      .set({ email, passwordHash, mustChangePassword: true, active: true, fullName: customer.fullName })
-      .where(eq(usersTable.id, existing.id))
-      .returning();
+    [user] = await updateReturning(db, usersTable, { email, passwordHash, mustChangePassword: true, active: true, fullName: customer.fullName }, eq(usersTable.id, existing.id));
     await destroyUserSessions(existing.id);
   } else {
-    [user] = await db
-      .insert(usersTable)
-      .values({ email, fullName: customer.fullName, role: "borrower", customerId: id, passwordHash, mustChangePassword: true })
-      .returning();
+    [user] = await insertReturning(db, usersTable, { email, fullName: customer.fullName, role: "borrower", customerId: id, passwordHash, mustChangePassword: true });
   }
   await audit(me, {
     action: existing ? "portal_access_reset" : "portal_access_granted",

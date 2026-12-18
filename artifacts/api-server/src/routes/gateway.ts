@@ -30,6 +30,7 @@ import { HttpError, badRequest, forbidden, idParam } from "../lib/http";
 import { logger } from "../lib/logger";
 import { encryptSecret } from "../lib/secrets";
 import { rateLimit } from "../lib/rate-limit";
+import { updateReturning } from "../lib/db-write";
 
 const router: IRouter = Router();
 
@@ -114,7 +115,7 @@ router.put("/gateway", requirePermission("settings.manage"), async (req, res) =>
     patch.c2bRegisteredUrl = null;
     patch.c2bRegisterResult = null;
   }
-  const [updated] = await db.update(gatewayConfigTable).set({ ...patch, updatedAt: new Date() }).where(eq(gatewayConfigTable.id, 1)).returning();
+  const [updated] = await updateReturning(db, gatewayConfigTable, { ...patch, updatedAt: new Date() }, eq(gatewayConfigTable.id, 1));
   forgetTokens();
   if (changed.length) {
     await audit(me, { action: "gateway_updated", entityType: "settings", entityId: 1, summary: `Updated M-Pesa connection: ${changed.join("; ")}` });
@@ -144,7 +145,7 @@ router.post("/gateway/test", requirePermission("settings.manage"), async (req, r
       }
     }
   }
-  const [updated] = await db.update(gatewayConfigTable).set({ lastTestAt: new Date(), lastTestResult: `${ok ? "OK" : "Failed"}: ${message}` }).where(eq(gatewayConfigTable.id, 1)).returning();
+  const [updated] = await updateReturning(db, gatewayConfigTable, { lastTestAt: new Date(), lastTestResult: `${ok ? "OK" : "Failed"}: ${message}` }, eq(gatewayConfigTable.id, 1));
   await audit(me, { action: "gateway_tested", entityType: "settings", entityId: 1, summary: `Tested M-Pesa connection: ${ok ? "OK" : "failed"}` });
   res.json({ ok, message, gateway: formatGateway(updated) });
 });
@@ -173,11 +174,7 @@ router.post("/gateway/register-callbacks", requirePermission("settings.manage"),
       if (/already registered/i.test(message)) ok = true;
     }
   }
-  const [updated] = await db
-    .update(gatewayConfigTable)
-    .set({ c2bRegisterResult: `${ok ? "OK" : "Failed"}: ${message}`, ...(ok ? { c2bRegisteredAt: new Date(), c2bRegisteredUrl: urls.confirmation } : {}) })
-    .where(eq(gatewayConfigTable.id, 1))
-    .returning();
+  const [updated] = await updateReturning(db, gatewayConfigTable, { c2bRegisterResult: `${ok ? "OK" : "Failed"}: ${message}`, ...(ok ? { c2bRegisteredAt: new Date(), c2bRegisteredUrl: urls.confirmation } : {}) }, eq(gatewayConfigTable.id, 1));
   await audit(me, { action: "gateway_callbacks_registered", entityType: "settings", entityId: 1, summary: `Registered paybill callback addresses with Safaricom: ${ok ? "OK" : "failed"} (${message})` });
   res.json({ ok, message, gateway: formatGateway(updated) });
 });

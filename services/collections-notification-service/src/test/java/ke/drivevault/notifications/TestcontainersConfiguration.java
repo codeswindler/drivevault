@@ -5,11 +5,11 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import java.time.Duration;
 
 import org.springframework.context.annotation.Bean;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Real, throwaway PostgreSQL and RabbitMQ for integration tests (needs Docker). */
+/** Real, throwaway MySQL and RabbitMQ for integration tests (needs Docker). */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 
@@ -18,8 +18,14 @@ public class TestcontainersConfiguration {
 
 	@Bean
 	@ServiceConnection
-	PostgreSQLContainer postgresContainer() {
-		return new PostgreSQLContainer(DockerImageName.parse("postgres:17")).withStartupTimeout(STARTUP_TIMEOUT);
+	MySQLContainer mysqlContainer() {
+		// The service's own database is "notifications", created by Flyway, so it connects as root here.
+		return new MySQLContainer(DockerImageName.parse("mysql:8.4"))
+				.withDatabaseName("notifications")
+				.withUsername("root")
+				.withUrlParam("connectionTimeZone", "UTC")
+				.withUrlParam("forceConnectionTimeZoneToSession", "true")
+				.withStartupTimeout(STARTUP_TIMEOUT);
 	}
 
 	@Bean

@@ -2,7 +2,7 @@
 // Runs the collections-notification-service with the Maven Wrapper (no system Maven needed).
 //
 //   node scripts/run-worker.mjs            start the worker (development)
-//   node scripts/run-worker.mjs --test     run the Java unit + RabbitMQ/Postgres integration tests (needs Docker)
+//   node scripts/run-worker.mjs --test     run the Java unit + RabbitMQ/MySQL integration tests (needs Docker)
 //   node scripts/run-worker.mjs --package  build the runnable jar
 //
 // Connection settings are derived from the same variables the API uses, so there is one
@@ -23,7 +23,10 @@ const env = { ...process.env };
 function fromDatabaseUrl() {
   if (env.NOTIFICATIONS_DB_URL || !env.DATABASE_URL) return;
   const u = new URL(env.DATABASE_URL);
-  env.NOTIFICATIONS_DB_URL = `jdbc:postgresql://${u.hostname}:${u.port || 5432}${u.pathname}`;
+  // Same MySQL server as the API, but the service's own "notifications" database. TLS required;
+  // the session runs in UTC.
+  const sslMode = env.DATABASE_TLS === "verify" ? "VERIFY_IDENTITY" : env.DATABASE_TLS === "off" ? "DISABLED" : "REQUIRED";
+  env.NOTIFICATIONS_DB_URL = `jdbc:mysql://${u.hostname}:${u.port || 3306}/notifications?sslMode=${sslMode}&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`;
   env.NOTIFICATIONS_DB_USER ??= decodeURIComponent(u.username);
   env.NOTIFICATIONS_DB_PASSWORD ??= decodeURIComponent(u.password);
 }

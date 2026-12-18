@@ -28,6 +28,7 @@ import { logger } from "./logger";
 import { decryptSecret } from "./secrets";
 import { getSettings } from "./settings";
 import { normalizePhone, trimTrailingSlashes } from "./validate";
+import { insertReturning, insertIgnoreReturning, updateReturning } from "./db-write";
 
 const kes = (n: number) => `KES ${Math.round(n).toLocaleString("en-KE")}`;
 const PAYABLE = ["active", "overdue", "written_off"];
@@ -40,8 +41,8 @@ export async function getGatewayConfig(): Promise<GatewayConfigRecord> {
   const settings = await getSettings();
   await db
     .insert(gatewayConfigTable)
-    .values({ id: 1, callbackToken: randomBytes(18).toString("base64url"), shortcode: settings.paybillNumber })
-    .onConflictDoNothing();
+    .ignore() // another request may have created it first
+    .values({ id: 1, callbackToken: randomBytes(18).toString("base64url"), shortcode: settings.paybillNumber });
   const [again] = await db.select().from(gatewayConfigTable).where(eq(gatewayConfigTable.id, 1));
   return again;
 }
@@ -184,10 +185,7 @@ export async function startStk(input: { loanId: number; amount: number; phone: s
     .where(and(eq(stkRequestsTable.loanId, loan.id), inArray(stkRequestsTable.status, ["pending", "processing"]), gt(stkRequestsTable.createdAt, new Date(Date.now() - 90_000))));
   if (recent.length) throw conflict("A prompt was sent less than a minute and a half ago. Check the phone, or wait a moment and try again.");
 
-  const [row] = await db
-    .insert(stkRequestsTable)
-    .values({ loanId: loan.id, customerId: loan.customerId, requestedById: input.requestedBy.id, channel: input.channel, phone, amount: input.amount, environment: cfg.environment })
-    .returning();
+  const [row] = await insertReturning(db, stkRequestsTable, { loanId: loan.id, customerId: loan.customerId, requestedById: input.requestedBy.id, channel: input.channel, phone, amount: input.amount, environment: cfg.environment });
   const who = input.channel === "borrower" ? input.requestedBy.fullName : `${input.requestedBy.fullName} (staff)`;
   await audit(input.requestedBy, {
     action: "stk_requested",
@@ -199,7 +197,7 @@ export async function startStk(input: { loanId: number; amount: number; phone: s
 
   if (cfg.environment === "demo") {
     const checkout = `ws_DEMO_${randomBytes(8).toString("hex")}`;
-    const [updated] = await db.update(stkRequestsTable).set({ checkoutRequestId: checkout, merchantRequestId: `DEMO-${row.id}` }).where(eq(stkRequestsTable.id, row.id)).returning();
+    const [updated] = await updateReturning(db, stkRequestsTable, { checkoutRequestId: checkout, merchantRequestId: `DEMO-${row.id}` }, eq(stkRequestsTable.id, row.id));
     // Pretend the customer typed their PIN a few seconds later.
     setTimeout(() => {
       handleStkCallback(demoSuccess(checkout, input.amount, phone)).catch((e) => logger.error({ err: e }, "demo STK callback failed"));
@@ -215,11 +213,7 @@ export async function startStk(input: { loanId: number; amount: number; phone: s
       description: "Loan repay",
       callbackUrl: callbackUrls(cfg).stk,
     });
-    const [updated] = await db
-      .update(stkRequestsTable)
-      .set({ checkoutRequestId: r.CheckoutRequestID, merchantRequestId: r.MerchantRequestID })
-      .where(eq(stkRequestsTable.id, row.id))
-      .returning();
+    const [updated] = await updateReturning(db, stkRequestsTable, { checkoutRequestId: r.CheckoutRequestID, merchantRequestId: r.MerchantRequestID }, eq(stkRequestsTable.id, row.id));
     return { request: updated, loanNumber: loan.loanNumber };
   } catch (e) {
     await db.update(stkRequestsTable).set({ status: "failed", resultDesc: (e as Error).message, completedAt: new Date() }).where(eq(stkRequestsTable.id, row.id));
@@ -254,11 +248,7 @@ export async function handleStkCallback(body: any) {
   const cb = body?.Body?.stkCallback;
   if (!cb?.CheckoutRequestID) return { handled: false, reason: "not an STK callback" };
   // Claim the request; a second copy of the callback finds nothing to claim.
-  const [row] = await db
-    .update(stkRequestsTable)
-    .set({ status: "processing" })
-    .where(and(eq(stkRequestsTable.checkoutRequestId, String(cb.CheckoutRequestID)), eq(stkRequestsTable.status, "pending")))
-    .returning();
+  const [row] = await updateReturning(db, stkRequestsTable, { status: "processing" }, and(eq(stkRequestsTable.checkoutRequestId, String(cb.CheckoutRequestID)), eq(stkRequestsTable.status, "pending")));
   if (!row) return { handled: false, reason: "unknown or already settled" };
 
   const code = Number(cb.ResultCode);
@@ -416,7 +406,7 @@ async function postIncoming(p: {
         null,
         { actorLabel: "M-Pesa", recordedById: p.recordedById, note: `via ${label}` },
       );
-      const inserted = await db.insert(gatewayReceiptsTable).values({ ...base, status: "posted", loanId: p.loan.id, paymentId: payment.id }).onConflictDoNothing().returning();
+      const inserted = await insertIgnoreReturning(db, gatewayReceiptsTable, { ...base, status: "posted", loanId: p.loan.id, paymentId: payment.id });
       if (!inserted.length) logger.warn({ transId: p.transId }, "receipt already stored");
       return { posted: true, paymentId: payment.id };
     } catch (e) {
@@ -424,11 +414,7 @@ async function postIncoming(p: {
       reason = e instanceof HttpError ? e.message : "Could not post automatically";
     }
   }
-  const [parked] = await db
-    .insert(gatewayReceiptsTable)
-    .values({ ...base, status: "unmatched", reason, loanId: p.loan?.id ?? null })
-    .onConflictDoNothing()
-    .returning();
+  const [parked] = await insertIgnoreReturning(db, gatewayReceiptsTable, { ...base, status: "unmatched", reason, loanId: p.loan?.id ?? null });
   if (parked) {
     await audit(null, {
       action: "mpesa_unmatched",
@@ -485,11 +471,7 @@ export async function assignReceipt(id: number, loanId: number, me: AuthUser) {
     { loanId, amount: r.amount, method: "mpesa", referenceCode: r.transId, paidOn: nairobiDate(r.paidAt), notes: `Matched by hand from account "${r.accountReference ?? ""}"`, status: "completed" },
     me,
   );
-  const [updated] = await db
-    .update(gatewayReceiptsTable)
-    .set({ status: "resolved", loanId, paymentId: payment.id, resolvedById: me.id, resolvedNote: `Posted to ${loan.loanNumber}` })
-    .where(and(eq(gatewayReceiptsTable.id, id), eq(gatewayReceiptsTable.status, "unmatched")))
-    .returning();
+  const [updated] = await updateReturning(db, gatewayReceiptsTable, { status: "resolved", loanId, paymentId: payment.id, resolvedById: me.id, resolvedNote: `Posted to ${loan.loanNumber}` }, and(eq(gatewayReceiptsTable.id, id), eq(gatewayReceiptsTable.status, "unmatched")));
   return updated;
 }
 
@@ -499,11 +481,7 @@ export async function dismissReceipt(id: number, note: string, me: AuthUser) {
   if (r.status !== "unmatched") throw badRequest("This payment has already been dealt with");
   const clean = note.trim();
   if (clean.length < 3) throw badRequest("Say what happened to this money, e.g. refunded to the sender");
-  const [updated] = await db
-    .update(gatewayReceiptsTable)
-    .set({ status: "dismissed", resolvedById: me.id, resolvedNote: clean.slice(0, 300) })
-    .where(eq(gatewayReceiptsTable.id, id))
-    .returning();
+  const [updated] = await updateReturning(db, gatewayReceiptsTable, { status: "dismissed", resolvedById: me.id, resolvedNote: clean.slice(0, 300) }, eq(gatewayReceiptsTable.id, id));
   await audit(me, { action: "mpesa_dismissed", entityType: "payment", entityId: null, summary: `Set aside M-Pesa ${r.transId} (${kes(r.amount)}): ${clean}`, amount: r.amount });
   return updated;
 }
@@ -557,7 +535,7 @@ export async function stkForView(id: number, customerId?: number) {
 }
 
 export async function unmatchedCount() {
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(gatewayReceiptsTable).where(eq(gatewayReceiptsTable.status, "unmatched"));
+  const [{ n }] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(gatewayReceiptsTable).where(eq(gatewayReceiptsTable.status, "unmatched"));
   return n;
 }
 

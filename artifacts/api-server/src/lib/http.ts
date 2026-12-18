@@ -35,12 +35,15 @@ export function idParam(req: Request): number {
   return id;
 }
 
-/** Postgres unique violation -> 409 with a friendly message. */
+/**
+ * MySQL duplicate key -> 409 with a friendly message. MySQL names the key in the message,
+ * e.g. "Duplicate entry '...' for key 'customers.customers_email_unique'".
+ */
 export function uniqueViolation(err: unknown, messages: Record<string, string>): HttpError | null {
-  const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
-  const code = e?.code ?? e?.cause?.code;
-  const constraint = e?.constraint ?? e?.cause?.constraint ?? "";
-  if (code !== "23505") return null;
+  const e = err as { code?: string; sqlMessage?: string; cause?: { code?: string; sqlMessage?: string } };
+  const code = e?.cause?.code ?? e?.code;
+  if (code !== "ER_DUP_ENTRY") return null;
+  const constraint = /for key '([^']+)'/.exec(e?.cause?.sqlMessage ?? e?.sqlMessage ?? "")?.[1] ?? "";
   for (const [key, msg] of Object.entries(messages)) {
     if (constraint.includes(key)) return conflict(msg);
   }

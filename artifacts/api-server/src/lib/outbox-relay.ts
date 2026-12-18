@@ -246,12 +246,12 @@ export async function stopOutboxRelay() {
 export async function outboxBacklog() {
   const [r] = await db
     .select({
-      pending: sql<number>`count(*)::int`,
-      oldest: sql<number>`coalesce(extract(epoch from now() - min(${outboxEventsTable.occurredAt})), 0)::float`,
+      pending: sql<number>`count(*)`,
+      oldest: sql<string>`coalesce(timestampdiff(microsecond, min(${outboxEventsTable.occurredAt}), utc_timestamp(3)) / 1000000, 0)`,
     })
     .from(outboxEventsTable)
     .where(eq(outboxEventsTable.status, "pending"));
-  return { pending: r?.pending ?? 0, oldestAgeSeconds: Math.round(r?.oldest ?? 0) };
+  return { pending: Number(r?.pending ?? 0), oldestAgeSeconds: Math.round(Number(r?.oldest ?? 0)) };
 }
 
 registerOutboxBacklogGauge(outboxBacklog);

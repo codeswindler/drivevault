@@ -18,6 +18,7 @@ import { addMonths, buildSchedule, daysBetween, isIsoDate, ltvPercent, nairobiDa
 import { LOCKING_STATUSES, isOpen, nextLoanNumber, refreshLoan, type Exec, type Tx } from "./loan-service";
 import { getSettings } from "./settings";
 import { cleanText } from "./validate";
+import { isDuplicateKey, insertReturning, updateReturning } from "./db-write";
 
 const kes = (n: number) => `KES ${Math.round(n).toLocaleString("en-KE")}`;
 export const isApprover = (u: AuthUser) => can(u, "loans.approve");
@@ -78,9 +79,7 @@ export async function createApplication(input: ApplicationInput, me: AuthUser, c
     for (let attempt = 0; attempt < 5 && !created; attempt++) {
       const loanNumber = await nextLoanNumber(tx);
       try {
-        [created] = await tx
-          .insert(loansTable)
-          .values({
+        [created] = await insertReturning(tx, loansTable, {
             loanNumber,
             customerId: customer.id,
             vehicleId: vehicle.id,
@@ -98,10 +97,9 @@ export async function createApplication(input: ApplicationInput, me: AuthUser, c
             notes: cleanText(input.notes, 1000),
             createdById: me.id,
             channel,
-          })
-          .returning();
+          });
       } catch (err) {
-        if ((err as { code?: string })?.code !== "23505") throw err;
+        if (!isDuplicateKey(err)) throw err;
       }
     }
     if (!created) throw new HttpError(503, "Could not allocate a loan number, please retry");
@@ -230,11 +228,7 @@ export async function declineLoan(loanId: number, me: AuthUser, reason: string) 
   return db.transaction(async (tx) => {
     const { loan, customer } = await loadParts(loanId, tx);
     if (loan.status !== "pending_approval") throw badRequest(`${loan.loanNumber} is not awaiting a decision`);
-    const [updated] = await tx
-      .update(loansTable)
-      .set({ status: "declined", decisionReason: reason.trim(), approvedById: me.id, closedAt: new Date(), nextDueDate: null })
-      .where(eq(loansTable.id, loan.id))
-      .returning();
+    const [updated] = await updateReturning(tx, loansTable, { status: "declined", decisionReason: reason.trim(), approvedById: me.id, closedAt: new Date(), nextDueDate: null }, eq(loansTable.id, loan.id));
     await audit(me, { action: "loan_declined", entityType: "loan", entityId: loan.id, summary: `Declined ${loan.loanNumber} for ${customer.fullName}: ${reason.trim()}`, amount: loan.principalAmount }, tx);
     return updated;
   });
@@ -245,11 +239,7 @@ export async function writeOffLoan(loanId: number, me: AuthUser, reason: string)
   return db.transaction(async (tx) => {
     const { loan, customer } = await loadParts(loanId, tx);
     if (!isOpen(loan.status)) throw badRequest(`Only open loans can be written off; ${loan.loanNumber} is ${loan.status.replace("_", " ")}`);
-    const [updated] = await tx
-      .update(loansTable)
-      .set({ status: "written_off", decisionReason: reason.trim(), closedAt: new Date() })
-      .where(eq(loansTable.id, loan.id))
-      .returning();
+    const [updated] = await updateReturning(tx, loansTable, { status: "written_off", decisionReason: reason.trim(), closedAt: new Date() }, eq(loansTable.id, loan.id));
     await audit(me, { action: "loan_written_off", entityType: "loan", entityId: loan.id, summary: `Wrote off ${loan.loanNumber} (${customer.fullName}), balance ${kes(loan.remainingBalance)}: ${reason.trim()}`, amount: loan.remainingBalance }, tx);
     return updated;
   });
@@ -325,7 +315,7 @@ export async function recordPayment(req: PaymentRequest, me: AuthUser | null, vi
     if (loan.disbursedAt && paidOn < nairobiDate(loan.disbursedAt)) throw badRequest("Payment date is before the loan was disbursed");
     if (req.status === "pending") {
       const [{ pending }] = await tx
-        .select({ pending: sql<number>`coalesce(sum(${paymentsTable.amount}), 0)::int` })
+        .select({ pending: sql<number>`coalesce(sum(${paymentsTable.amount}), 0)`.mapWith(Number) })
         .from(paymentsTable)
         .where(and(eq(paymentsTable.loanId, loan.id), eq(paymentsTable.status, "pending")));
       if (pending + req.amount > loan.remainingBalance) {
@@ -338,14 +328,12 @@ export async function recordPayment(req: PaymentRequest, me: AuthUser | null, vi
       const [dup] = await tx.select().from(paymentsTable).where(eq(paymentsTable.referenceCode, reference));
       if (dup) throw conflict(`Reference ${reference} was already used for a ${kes(dup.amount)} payment. It cannot be posted twice.`);
     } else {
-      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(paymentsTable).where(eq(paymentsTable.paymentMethod, "cash"));
+      const [{ n }] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(paymentsTable).where(eq(paymentsTable.paymentMethod, "cash"));
       reference = `CSH-${paidOn.replace(/-/g, "")}-${String(n + 1).padStart(4, "0")}`;
     }
 
     const paidAt = paidOn === today ? new Date() : new Date(`${paidOn}T09:00:00Z`);
-    const [payment] = await tx
-      .insert(paymentsTable)
-      .values({
+    const [payment] = await insertReturning(tx, paymentsTable, {
         loanId: loan.id,
         customerId: loan.customerId,
         amount: req.amount,
@@ -356,8 +344,7 @@ export async function recordPayment(req: PaymentRequest, me: AuthUser | null, vi
         notes: cleanText(req.notes, 500),
         recordedById: me?.id ?? via?.recordedById ?? null,
         confirmedById: req.status === "completed" ? (me?.id ?? null) : null,
-      })
-      .returning();
+      });
     const updated = await refreshLoan(loan.id, tx);
     if (payment.status === "completed") await enqueuePaymentEvent(tx, "payment.recorded", payment, loan.loanNumber);
     await audit(
@@ -387,11 +374,7 @@ export async function confirmPayment(paymentId: number, me: AuthUser) {
     if (p.status !== "pending") throw badRequest(`This payment is already ${p.status}`);
     const loan = await lockLoan(tx, p.loanId);
     assertPayable(loan, p.amount);
-    const [updatedP] = await tx
-      .update(paymentsTable)
-      .set({ status: "completed", confirmedById: me.id })
-      .where(eq(paymentsTable.id, p.id))
-      .returning();
+    const [updatedP] = await updateReturning(tx, paymentsTable, { status: "completed", confirmedById: me.id }, eq(paymentsTable.id, p.id));
     const updated = await refreshLoan(loan.id, tx);
     await enqueuePaymentEvent(tx, "payment.confirmed", updatedP, loan.loanNumber);
     await audit(me, { action: "payment_confirmed", entityType: "payment", entityId: p.id, summary: `Confirmed ${kes(p.amount)} on ${loan.loanNumber} (${p.referenceCode})${updated?.status === "paid_off" ? "; loan fully repaid" : ""}`, amount: p.amount, details: { loanId: loan.id } }, tx);
@@ -404,11 +387,7 @@ export async function rejectPayment(paymentId: number, me: AuthUser, reason: str
     const [p] = await tx.select().from(paymentsTable).where(eq(paymentsTable.id, paymentId));
     if (!p) throw notFound("Payment");
     if (p.status !== "pending") throw badRequest(`Only payments awaiting confirmation can be rejected; this one is ${p.status}`);
-    const [updatedP] = await tx
-      .update(paymentsTable)
-      .set({ status: "rejected", reversalReason: reason.trim(), reversedById: me.id, reversedAt: new Date() })
-      .where(eq(paymentsTable.id, p.id))
-      .returning();
+    const [updatedP] = await updateReturning(tx, paymentsTable, { status: "rejected", reversalReason: reason.trim(), reversedById: me.id, reversedAt: new Date() }, eq(paymentsTable.id, p.id));
     await audit(me, { action: "payment_rejected", entityType: "payment", entityId: p.id, summary: `Rejected reported payment ${p.referenceCode} (${kes(p.amount)}): ${reason.trim()}`, amount: p.amount, details: { loanId: p.loanId } }, tx);
     return updatedP;
   });
@@ -421,11 +400,7 @@ export async function reversePayment(paymentId: number, me: AuthUser, reason: st
     if (!p) throw notFound("Payment");
     if (p.status !== "completed") throw badRequest(`Only completed payments can be reversed; this one is ${p.status}`);
     const loan = await lockLoan(tx, p.loanId);
-    const [updatedP] = await tx
-      .update(paymentsTable)
-      .set({ status: "reversed", reversalReason: reason.trim(), reversedById: me.id, reversedAt: new Date() })
-      .where(eq(paymentsTable.id, p.id))
-      .returning();
+    const [updatedP] = await updateReturning(tx, paymentsTable, { status: "reversed", reversalReason: reason.trim(), reversedById: me.id, reversedAt: new Date() }, eq(paymentsTable.id, p.id));
     if (loan.status === "paid_off") {
       // Re-open the loan so the engine can derive active/overdue again.
       await tx.update(loansTable).set({ status: "active", closedAt: null }).where(eq(loansTable.id, loan.id));

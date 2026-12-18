@@ -39,7 +39,8 @@ spec:
             {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_USER" "key" "DATABASE_USER") | nindent 12 }}
             {{- include "drivevault.secretEnv" (dict "root" . "env" "DATABASE_PASSWORD" "key" "DATABASE_PASSWORD") | nindent 12 }}
             - name: DATABASE_URL
-              value: "postgres://$(DATABASE_USER):$(DATABASE_PASSWORD)@{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"
+              value: "mysql://$(DATABASE_USER):$(DATABASE_PASSWORD)@{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"
+            - { name: DATABASE_TLS, value: {{ .Values.database.tls | quote }} }
           resources:
             requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi }
             limits: { memory: 512Mi, ephemeral-storage: 256Mi }
@@ -63,7 +64,8 @@ spec:
             {{- include "drivevault.secretEnv" (dict "root" . "env" "SECRETS_KEY" "key" "SECRETS_KEY") | nindent 12 }}
             {{- include "drivevault.secretEnv" (dict "root" . "env" "METRICS_TOKEN" "key" "METRICS_TOKEN") | nindent 12 }}
             - name: DATABASE_URL
-              value: "postgres://$(DATABASE_USER):$(DATABASE_PASSWORD)@{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"
+              value: "mysql://$(DATABASE_USER):$(DATABASE_PASSWORD)@{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"
+            - { name: DATABASE_TLS, value: {{ .Values.database.tls | quote }} }
             - name: RABBITMQ_URL
               value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@{{ .Values.rabbitmq.host }}:{{ .Values.rabbitmq.port }}"
             - name: REDIS_URL

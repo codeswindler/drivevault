@@ -1,5 +1,5 @@
 # Default values for a LOCAL cluster (k3s / kind / Docker Desktop). For a real environment
-# use managed PostgreSQL, RabbitMQ and Redis, set devDependencies.enabled=false, and supply
+# use managed MySQL, RabbitMQ and Redis, set devDependencies.enabled=false, and supply
 # secrets through existingSecret (e.g. External Secrets Operator), never through values.
 
 image:
@@ -48,9 +48,12 @@ worker:
 
 # Connection settings. Hostnames default to the dev dependencies below.
 database:
-  host: drivevault-postgres
-  port: 5432
+  host: drivevault-mysql
+  port: 3306
   name: drivevault
+  # TLS to MySQL: verify (check the certificate; use with a managed database and caFile),
+  # require (encrypted only; the dev database has a self-signed certificate) or off.
+  tls: require
 rabbitmq:
   host: drivevault-rabbitmq
   port: 5672
@@ -72,10 +75,10 @@ devSecrets:
   SECRETS_KEY: development-only-secrets-key
   METRICS_TOKEN: dev-metrics-token
 
-# Single-node PostgreSQL, RabbitMQ and Redis for a local cluster. Not for production.
+# Single-node MySQL, RabbitMQ and Redis for a local cluster. Not for production.
 devDependencies:
   enabled: true
-  postgresImage: postgres:17-alpine
+  mysqlImage: mysql:8.4
   rabbitmqImage: rabbitmq:4-management
   redisImage: redis:8-alpine
 

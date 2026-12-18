@@ -1,14 +1,37 @@
 # Local development only. Not a production deployment.
-# Starts RabbitMQ for the loan-events outbox and the collections-notification-service.
-# The PostgreSQL database keeps running as the existing logbook-loans-db container (see README).
+# Starts MySQL (the loan ledger and the notification service's database), RabbitMQ for the
+# loan-events outbox, and Redis for shared rate limits.
 #
-# Ports are bound to 127.0.0.1 so neither AMQP nor the management screen is reachable
-# from other machines. The default credentials are development-only placeholders;
+# Ports are bound to 127.0.0.1 so neither the database, AMQP nor the management screen is
+# reachable from other machines. The default credentials are development-only placeholders;
 # override them with RABBITMQ_DEV_USER / RABBITMQ_DEV_PASSWORD. Use TLS and managed
 # secrets for any real broker.
 name: drivevault-dev
 
 services:
+  # MySQL 8.4 LTS. Connections use TLS (the image generates a self-signed certificate; the
+  # API connects with DATABASE_TLS=require locally). Host port 3308 by default so it does not
+  # clash with another MySQL on 3306; override with DRIVEVAULT_MYSQL_PORT.
+  mysql:
+    image: mysql:8.4
+    container_name: logbook-loans-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_DEV_ROOT_PASSWORD:-drivevault-dev-only-root}
+      MYSQL_DATABASE: drivevault
+      MYSQL_USER: drivevault
+      MYSQL_PASSWORD: ${MYSQL_DEV_PASSWORD:-drivevault-dev-only}
+    command: ["--require-secure-transport=ON"]
+    ports:
+      - "127.0.0.1:${DRIVEVAULT_MYSQL_PORT:-3308}:3306"
+    volumes:
+      - logbook-loans-mysql:/var/lib/mysql
+      - ./ops/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   rabbitmq:
     image: rabbitmq:4-management
     container_name: logbook-loans-rabbitmq
@@ -96,3 +119,4 @@ services:
 
 volumes:
   logbook-loans-rabbitmq:
+  logbook-loans-mysql:

@@ -1,8 +1,7 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import { drizzle } from "drizzle-orm/mysql2";
+import mysql from "mysql2/promise";
 import * as schema from "./schema";
-
-const { Pool } = pg;
+import { credentialsFromUrl, tlsOptions } from "./connection";
 
 if (!process.env.DATABASE_URL) {
   throw new Error(
@@ -10,7 +9,21 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-export const db = drizzle(pool, { schema });
+/** MySQL 8.4 over TLS. Times are stored and read as UTC; money is whole shillings in INT columns. */
+export const pool = mysql.createPool({
+  ...credentialsFromUrl(process.env.DATABASE_URL),
+  ...tlsOptions(),
+  timezone: "Z",
+  connectionLimit: Number(process.env.DATABASE_POOL_SIZE ?? 10),
+  enableKeepAlive: true,
+});
+// Every session works in UTC, so CURRENT_TIMESTAMP defaults match the UTC values the app writes.
+pool.pool.on("connection", (conn) => {
+  conn.query("SET time_zone = '+00:00'");
+});
+export const db = drizzle(pool, { schema, mode: "default" });
+
+export type Database = typeof db;
 
 export * from "./schema";
+export { credentialsFromUrl, tlsOptions } from "./connection";

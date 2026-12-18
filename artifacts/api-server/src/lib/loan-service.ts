@@ -20,6 +20,7 @@ import {
   type LoanPosition,
 } from "./loan-engine";
 import { getSettings } from "./settings";
+import { updateReturning } from "./db-write";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Exec = typeof db | Tx;
@@ -82,9 +83,7 @@ export async function refreshLoan(loanId: number, exec: Exec = db, asOf = nairob
         ? (loan.closedAt ?? new Date())
         : null;
 
-  const [updated] = await exec
-    .update(loansTable)
-    .set({
+  const [updated] = await updateReturning(exec, loansTable, {
       amountPaid: pos.amountPaid,
       remainingBalance: pos.remainingBalance,
       principalOutstanding: pos.principalOutstanding,
@@ -93,9 +92,7 @@ export async function refreshLoan(loanId: number, exec: Exec = db, asOf = nairob
       nextDueDate: status === "paid_off" ? null : pos.nextDueDate,
       status,
       closedAt,
-    })
-    .where(eq(loansTable.id, loanId))
-    .returning();
+    }, eq(loansTable.id, loanId));
   return updated;
 }
 

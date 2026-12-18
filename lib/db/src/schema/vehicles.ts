@@ -1,29 +1,30 @@
-import { pgTable, serial, text, integer, timestamp, boolean } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { mysqlTable, int, varchar, text, boolean, datetime } from "drizzle-orm/mysql-core";
 import { customersTable } from "./customers";
 
-export const vehiclesTable = pgTable("vehicles", {
-  id: serial("id").primaryKey(),
-  customerId: integer("customer_id")
+export const vehiclesTable = mysqlTable("vehicles", {
+  id: int("id").autoincrement().primaryKey(),
+  customerId: int("customer_id")
     .notNull()
     .references(() => customersTable.id, { onDelete: "restrict" }),
-  registrationNumber: text("registration_number").notNull().unique(),
+  registrationNumber: varchar("registration_number", { length: 255 }).notNull().unique(),
   make: text("make").notNull(),
   model: text("model").notNull(),
-  year: integer("year").notNull(),
+  year: int("year").notNull(),
   color: text("color").notNull(),
-  chassisNumber: text("chassis_number").notNull().unique(),
-  logbookNumber: text("logbook_number").notNull().unique(),
+  chassisNumber: varchar("chassis_number", { length: 255 }).notNull().unique(),
+  logbookNumber: varchar("logbook_number", { length: 255 }).notNull().unique(),
   /** Whole Kenyan shillings. */
-  valuationAmount: integer("valuation_amount").notNull(),
+  valuationAmount: int("valuation_amount").notNull(),
   /** False while the value is only the borrower's own estimate; staff confirm it before approval. */
   valuationConfirmed: boolean("valuation_confirmed").notNull().default(true),
-  logbookCustodyStatus: text("logbook_custody_status")
+  logbookCustodyStatus: varchar("logbook_custody_status", { length: 255 })
     .notNull()
     .default("pending_verification"),
-  trackerStatus: text("tracker_status").notNull().default("not_installed"),
-  createdAt: timestamp("created_at", { withTimezone: true })
+  trackerStatus: varchar("tracker_status", { length: 255 }).notNull().default("not_installed"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP(3)`),
 });
 
 export type VehicleRecord = typeof vehiclesTable.$inferSelect;

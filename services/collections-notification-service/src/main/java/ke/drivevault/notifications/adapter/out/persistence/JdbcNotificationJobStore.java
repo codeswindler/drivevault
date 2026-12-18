@@ -2,11 +2,14 @@ package ke.drivevault.notifications.adapter.out.persistence;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -34,17 +37,29 @@ public class JdbcNotificationJobStore implements NotificationJobStore {
         this.json = json;
     }
 
+    /**
+     * Inserts the job; a duplicate event_id (redelivery or replay) is reported as false.
+     * A plain insert plus the unique key is used rather than INSERT IGNORE, which would also
+     * silence unrelated errors such as truncated values.
+     */
     @Override
     public boolean saveIfAbsent(NotificationJob job) {
-        int rows = jdbc.sql("""
+        try {
+            return insert(job) == 1;
+        } catch (DuplicateKeyException duplicate) {
+            return false;
+        }
+    }
+
+    private int insert(NotificationJob job) {
+        return jdbc.sql("""
                 insert into notifications.notification_jobs
                   (event_id, event_type, schema_version, aggregate_type, aggregate_id, correlation_id,
                    recipient_type, customer_id, loan_id, template, channel, status, params, occurred_at)
                 values (:eventId, :eventType, 1, :aggregateType, :aggregateId, :correlationId,
-                   :recipientType, :customerId, :loanId, :template, :channel, :status, cast(:params as jsonb), :occurredAt)
-                on conflict (event_id) do nothing
+                   :recipientType, :customerId, :loanId, :template, :channel, :status, :params, :occurredAt)
                 """)
-                .param("eventId", job.eventId())
+                .param("eventId", job.eventId().toString())
                 .param("eventType", job.eventType().wireName())
                 .param("aggregateType", job.eventType().aggregateType().name().toLowerCase())
                 .param("aggregateId", String.valueOf(job.aggregateId()))
@@ -56,9 +71,8 @@ public class JdbcNotificationJobStore implements NotificationJobStore {
                 .param("channel", job.channel().name().toLowerCase())
                 .param("status", job.status().name())
                 .param("params", json.writeValueAsString(job.params()))
-                .param("occurredAt", job.occurredAt())
+                .param("occurredAt", job.occurredAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime())
                 .update();
-        return rows == 1;
     }
 
     @Override
@@ -79,7 +93,7 @@ public class JdbcNotificationJobStore implements NotificationJobStore {
                 .filter(t -> t.code().equals(templateCode)).findFirst().orElseThrow();
         return new NotificationJob(
                 rs.getLong("id"),
-                rs.getObject("event_id", UUID.class),
+                UUID.fromString(rs.getString("event_id")),
                 type,
                 Long.parseLong(rs.getString("aggregate_id")),
                 rs.getString("correlation_id"),
@@ -89,7 +103,12 @@ public class JdbcNotificationJobStore implements NotificationJobStore {
                 NotificationJob.Channel.valueOf(rs.getString("channel").toUpperCase()),
                 NotificationJob.Status.valueOf(rs.getString("status")),
                 params,
-                rs.getObject("occurred_at", OffsetDateTime.class),
-                rs.getObject("created_at", OffsetDateTime.class));
+                utc(rs.getObject("occurred_at", LocalDateTime.class)),
+                utc(rs.getObject("created_at", LocalDateTime.class)));
+    }
+
+    /** Columns hold UTC wall-clock times (the session runs in UTC). */
+    private static OffsetDateTime utc(LocalDateTime t) {
+        return t.atOffset(ZoneOffset.UTC);
     }
 }

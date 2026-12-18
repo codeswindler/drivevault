@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 # Default deny for ingress traffic in the release, then allow only the paths the system uses:
-#   anyone -> portal:8080;  portal -> api:8080;  api, worker -> postgres, rabbitmq;  api -> redis
+#   anyone -> portal:8080;  portal -> api:8080;  api, worker -> mysql, rabbitmq;  api -> redis
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -35,7 +35,7 @@ spec:
             matchLabels: { app.kubernetes.io/component: helm-test }
       ports: [{ port: 8080 }]
 {{- if .Values.devDependencies.enabled }}
-{{- range $dep := list (dict "name" "drivevault-postgres" "port" 5432) (dict "name" "drivevault-rabbitmq" "port" 5672) }}
+{{- range $dep := list (dict "name" "drivevault-mysql" "port" 3306) (dict "name" "drivevault-rabbitmq" "port" 5672) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

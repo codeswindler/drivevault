@@ -2,12 +2,12 @@
 
 resource "aws_security_group" "data" {
   name        = "${local.name}-data"
-  description = "PostgreSQL, RabbitMQ and Redis: reachable from EKS only"
+  description = "MySQL, RabbitMQ and Redis: reachable from EKS only"
   vpc_id      = aws_vpc.main.id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "data_from_eks" {
-  for_each                     = { postgres = 5432, amqps = 5671, redis = 6379 }
+  for_each                     = { mysql = 3306, amqps = 5671, redis = 6379 }
   security_group_id            = aws_security_group.data.id
   referenced_security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
   ip_protocol                  = "tcp"
@@ -16,29 +16,41 @@ resource "aws_vpc_security_group_ingress_rule" "data_from_eks" {
   description                  = "${each.key} from EKS"
 }
 
-# ---- PostgreSQL (the loan ledger: the system of record) ----
+# ---- MySQL 8.4 (the loan ledger: the system of record) ----
 resource "aws_db_subnet_group" "main" {
   name       = local.name
   subnet_ids = aws_subnet.private[*].id
 }
 
-resource "aws_db_parameter_group" "pg" {
-  name   = "${local.name}-pg17"
-  family = "postgres17"
+resource "aws_db_parameter_group" "mysql" {
+  name   = "${local.name}-mysql84"
+  family = "mysql8.4"
   parameter {
-    name  = "rds.force_ssl"
+    name  = "require_secure_transport" # TLS only
     value = "1"
   }
   parameter {
-    name  = "log_min_duration_statement"
-    value = "1000"
+    name  = "tls_version"
+    value = "TLSv1.2,TLSv1.3"
+  }
+  parameter {
+    name  = "slow_query_log"
+    value = "1"
+  }
+  parameter {
+    name  = "long_query_time"
+    value = "1"
+  }
+  parameter {
+    name  = "time_zone"
+    value = "UTC"
   }
 }
 
 resource "aws_db_instance" "main" {
   identifier                          = local.name
-  engine                              = "postgres"
-  engine_version                      = "17"
+  engine                              = "mysql"
+  engine_version                      = "8.4"
   instance_class                      = var.db_instance_class
   allocated_storage                   = 50
   max_allocated_storage               = 200
@@ -52,7 +64,7 @@ resource "aws_db_instance" "main" {
   iam_database_authentication_enabled = true
   db_subnet_group_name                = aws_db_subnet_group.main.name
   vpc_security_group_ids              = [aws_security_group.data.id]
-  parameter_group_name                = aws_db_parameter_group.pg.name
+  parameter_group_name                = aws_db_parameter_group.mysql.name
   publicly_accessible                 = false
   multi_az                            = var.environment == "production"
   backup_retention_period             = 14
@@ -63,7 +75,7 @@ resource "aws_db_instance" "main" {
   performance_insights_enabled        = true
   performance_insights_kms_key_id     = aws_kms_key.main.arn
   auto_minor_version_upgrade          = true
-  enabled_cloudwatch_logs_exports     = ["postgresql"]
+  enabled_cloudwatch_logs_exports     = ["error", "slowquery"]
 }
 
 # ---- RabbitMQ (Amazon MQ): loan events between the API and the notification service ----

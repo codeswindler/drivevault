@@ -15,6 +15,7 @@ import { badRequest, conflict, idParam, notFound, parse } from "../lib/http";
 import { formatSettings, getSettings } from "../lib/settings";
 import { normalizeEmail } from "../lib/validate";
 import { GRANTABLE, PERMISSIONS, effectivePermissions, isPermission, permissionLabel, roleDefaults, type Permission } from "../lib/permissions";
+import { insertReturning, updateReturning } from "../lib/db-write";
 
 const router: IRouter = Router();
 
@@ -46,16 +47,13 @@ router.post("/users", requirePermission("staff.manage"), async (req, res) => {
   if (problem) throw badRequest(problem);
   const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, email));
   if (existing) throw conflict("A login with this email already exists");
-  const [created] = await db
-    .insert(usersTable)
-    .values({
+  const [created] = await insertReturning(db, usersTable, {
       email,
       fullName: body.fullName.trim(),
       role: body.role,
       passwordHash: await hashPassword(body.password),
       mustChangePassword: true,
-    })
-    .returning();
+    });
   await audit(me, { action: "user_created", entityType: "user", entityId: created.id, summary: `Created ${body.role} login for ${created.fullName}` });
   res.status(201).json(formatUser(created));
 });
@@ -74,15 +72,11 @@ router.patch("/users/:id", requirePermission("staff.manage"), async (req, res) =
     const admins = await db.select().from(usersTable).where(eq(usersTable.role, "admin"));
     if (admins.filter((a) => a.active && a.id !== id).length === 0) throw badRequest("At least one active admin is required");
   }
-  const [updated] = await db
-    .update(usersTable)
-    .set({
+  const [updated] = await updateReturning(db, usersTable, {
       ...(body.fullName ? { fullName: body.fullName.trim() } : {}),
       ...(body.role ? { role: body.role } : {}),
       ...(body.active !== undefined ? { active: body.active } : {}),
-    })
-    .where(eq(usersTable.id, id))
-    .returning();
+    }, eq(usersTable.id, id));
   if (body.active === false) await destroyUserSessions(id);
   const changes = [
     body.role && body.role !== user.role ? `role ${user.role} → ${body.role}` : null,
@@ -183,7 +177,7 @@ router.put("/users/:id/permissions", requirePermission("staff.manage"), async (r
   const wanted = raw === null ? defaults : cleanList(raw);
   const grants = wanted.filter((k) => !defaults.includes(k));
   const revokes = defaults.filter((k) => !wanted.includes(k));
-  const [updated] = await db.update(usersTable).set({ permissionGrants: grants, permissionRevokes: revokes }).where(eq(usersTable.id, id)).returning();
+  const [updated] = await updateReturning(db, usersTable, { permissionGrants: grants, permissionRevokes: revokes }, eq(usersTable.id, id));
   const after = effectivePermissions(updated, roleDefaults((await getSettings()).rolePermissions));
   const added = after.filter((k) => !before.includes(k));
   const removed = before.filter((k) => !after.includes(k));
@@ -216,11 +210,7 @@ router.patch("/settings", requirePermission("settings.manage"), async (req, res)
   }
   if (next.minPrincipal > next.maxPrincipal) throw badRequest("Minimum loan cannot exceed maximum loan");
   if (next.minTermMonths > next.maxTermMonths) throw badRequest("Minimum term cannot exceed maximum term");
-  const [updated] = await db
-    .update(settingsTable)
-    .set({ ...body, updatedAt: new Date() })
-    .where(eq(settingsTable.id, 1))
-    .returning();
+  const [updated] = await updateReturning(db, settingsTable, { ...body, updatedAt: new Date() }, eq(settingsTable.id, 1));
   const changed = Object.keys(body).filter((k) => (body as Record<string, unknown>)[k] !== (current as Record<string, unknown>)[k]);
   await audit(me, { action: "settings_updated", entityType: "settings", entityId: 1, summary: `Updated lending policy${changed.length ? `: ${changed.join(", ")}` : ""}`, details: body });
   res.json(formatSettings(updated));

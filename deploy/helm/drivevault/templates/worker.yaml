@@ -28,7 +28,8 @@ spec:
           ports:
             - { name: http, containerPort: {{ .Values.worker.port }} }
           env:
-            - { name: NOTIFICATIONS_DB_URL, value: "jdbc:postgresql://{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}" }
+            {{- $sslMode := dict "verify" "VERIFY_IDENTITY" "require" "REQUIRED" "off" "DISABLED" }}
+            - { name: NOTIFICATIONS_DB_URL, value: "jdbc:mysql://{{ .Values.database.host }}:{{ .Values.database.port }}/notifications?sslMode={{ get $sslMode .Values.database.tls }}&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true" }
             {{- include "drivevault.secretEnv" (dict "root" . "env" "NOTIFICATIONS_DB_USER" "key" "DATABASE_USER") | nindent 12 }}
             {{- include "drivevault.secretEnv" (dict "root" . "env" "NOTIFICATIONS_DB_PASSWORD" "key" "DATABASE_PASSWORD") | nindent 12 }}
             - { name: RABBITMQ_HOST, value: {{ .Values.rabbitmq.host | quote }} }

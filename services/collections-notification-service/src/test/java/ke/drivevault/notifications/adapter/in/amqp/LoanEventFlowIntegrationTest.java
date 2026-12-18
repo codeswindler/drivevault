@@ -26,7 +26,7 @@ import ke.drivevault.notifications.config.NotificationProperties;
 import ke.drivevault.notifications.TestcontainersConfiguration;
 
 /**
- * Runs the real listener against real RabbitMQ and PostgreSQL containers.
+ * Runs the real listener against real RabbitMQ and MySQL containers.
  */
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -61,7 +61,7 @@ class LoanEventFlowIntegrationTest {
     }
 
     private long jobsFor(UUID id) {
-        return jdbc.sql("select count(*) from notifications.notification_jobs where event_id = :id").param("id", id).query(Long.class).single();
+        return jdbc.sql("select count(*) from notifications.notification_jobs where event_id = :id").param("id", id.toString()).query(Long.class).single();
     }
 
     private static void await(BooleanSupplier ok, Duration max) throws InterruptedException {
@@ -79,8 +79,8 @@ class LoanEventFlowIntegrationTest {
         publish("payment.recorded", event(id, "payment.recorded"), id.toString());
         await(() -> jobsFor(id) == 1, Duration.ofSeconds(15));
 
-        var row = jdbc.sql("select template, recipient_type, status, loan_id, params::text as params from notifications.notification_jobs where event_id = :id")
-                .param("id", id).query().singleRow();
+        var row = jdbc.sql("select template, recipient_type, status, loan_id, cast(params as char) as params from notifications.notification_jobs where event_id = :id")
+                .param("id", id.toString()).query().singleRow();
         assertThat(row.get("template")).isEqualTo("payment_received");
         assertThat(row.get("recipient_type")).isEqualTo("borrower");
         assertThat(row.get("status")).isEqualTo("PENDING");

@@ -1,48 +1,42 @@
-import {
-  pgTable,
-  serial,
-  text,
-  integer,
-  timestamp,
-  index,
-} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { mysqlTable, int, varchar, text, datetime, index } from "drizzle-orm/mysql-core";
 import { customersTable } from "./customers";
 import { loansTable } from "./loans";
 import { usersTable } from "./users";
 
-export const paymentsTable = pgTable(
+export const paymentsTable = mysqlTable(
   "payments",
   {
-    id: serial("id").primaryKey(),
-    loanId: integer("loan_id")
+    id: int("id").autoincrement().primaryKey(),
+    loanId: int("loan_id")
       .notNull()
       .references(() => loansTable.id, { onDelete: "restrict" }),
-    customerId: integer("customer_id")
+    customerId: int("customer_id")
       .notNull()
       .references(() => customersTable.id, { onDelete: "restrict" }),
     /** Whole Kenyan shillings. */
-    amount: integer("amount").notNull(),
-    paymentMethod: text("payment_method").notNull().default("mpesa"),
+    amount: int("amount").notNull(),
+    paymentMethod: varchar("payment_method", { length: 255 }).notNull().default("mpesa"),
     /** M-Pesa / bank / receipt reference. Unique so nothing is posted twice. */
-    referenceCode: text("reference_code").notNull().unique(),
-    paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+    referenceCode: varchar("reference_code", { length: 255 }).notNull().unique(),
+    paidAt: datetime("paid_at", { mode: "date", fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
     /** pending (borrower-reported, not yet confirmed), completed, reversed, rejected */
-    status: text("status").notNull().default("completed"),
+    status: varchar("status", { length: 255 }).notNull().default("completed"),
     notes: text("notes"),
-    recordedById: integer("recorded_by_id").references(() => usersTable.id, {
+    recordedById: int("recorded_by_id").references(() => usersTable.id, {
       onDelete: "set null",
     }),
-    confirmedById: integer("confirmed_by_id").references(() => usersTable.id, {
+    confirmedById: int("confirmed_by_id").references(() => usersTable.id, {
       onDelete: "set null",
     }),
-    reversedById: integer("reversed_by_id").references(() => usersTable.id, {
+    reversedById: int("reversed_by_id").references(() => usersTable.id, {
       onDelete: "set null",
     }),
-    reversedAt: timestamp("reversed_at", { withTimezone: true }),
+    reversedAt: datetime("reversed_at", { mode: "date", fsp: 3 }),
     reversalReason: text("reversal_reason"),
-    createdAt: timestamp("created_at", { withTimezone: true })
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 })
       .notNull()
-      .defaultNow(),
+      .default(sql`CURRENT_TIMESTAMP(3)`),
   },
   (t) => [index("payments_loan_idx").on(t.loanId)],
 );

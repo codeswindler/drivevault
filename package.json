@@ -11,6 +11,8 @@
     "dev:web": "pnpm --filter @workspace/logbook-portal run dev",
     "db:push": "pnpm --filter @workspace/db run push",
     "db:reset": "pnpm --filter @workspace/db run reset",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d --wait mysql",
+    "db:down": "docker compose -f docker-compose.dev.yml stop mysql",
     "test": "pnpm --filter @workspace/api-server run test && pnpm --filter @workspace/mcp-server run test",
     "mcp": "pnpm --filter @workspace/mcp-server run start",
     "test:e2e": "pnpm --filter @workspace/api-server run test:e2e",

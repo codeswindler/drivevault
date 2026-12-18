@@ -1,60 +1,77 @@
 {{- if .Values.devDependencies.enabled }}
-# Single-replica PostgreSQL, RabbitMQ and Redis for a LOCAL cluster only: ephemeral
+# Single-replica MySQL, RabbitMQ and Redis for a LOCAL cluster only: ephemeral
 # storage, development credentials. Use managed services in any real environment.
 {{- $secret := include "drivevault.secretName" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: drivevault-mysql-init }
+data:
+  # Runs once on an empty data directory: the notification service's own database.
+  01-notifications.sh: |
+    docker_process_sql --database=mysql <<SQL
+    CREATE DATABASE IF NOT EXISTS notifications CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    GRANT ALL PRIVILEGES ON notifications.* TO '${MYSQL_USER}'@'%';
+    SQL
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: drivevault-postgres
+  name: drivevault-mysql
   labels: {{- include "drivevault.labels" . | nindent 4 }}
-    app.kubernetes.io/name: drivevault-postgres
+    app.kubernetes.io/name: drivevault-mysql
 spec:
   replicas: 1
   strategy: { type: Recreate }
   selector:
-    matchLabels: {{- include "drivevault.selector" (dict "name" "drivevault-postgres" "root" .) | nindent 6 }}
+    matchLabels: {{- include "drivevault.selector" (dict "name" "drivevault-mysql" "root" .) | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "drivevault.selector" (dict "name" "drivevault-postgres" "root" .) | nindent 8 }}
+      labels: {{- include "drivevault.selector" (dict "name" "drivevault-mysql" "root" .) | nindent 8 }}
     spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 70        # "postgres" in the alpine image
-        fsGroup: 70
+        runAsUser: 999       # "mysql" in the official image
+        runAsGroup: 999
+        fsGroup: 999
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: postgres
-          image: {{ .Values.devDependencies.postgresImage }}
+        - name: mysql
+          image: {{ .Values.devDependencies.mysqlImage }}
+          args: ["--require-secure-transport=ON"]
           securityContext: {{- include "drivevault.containerSecurity" . | nindent 12 }}
           env:
-            - { name: POSTGRES_DB, value: {{ .Values.database.name | quote }} }
-            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
-            - name: POSTGRES_USER
+            - { name: MYSQL_DATABASE, value: {{ .Values.database.name | quote }} }
+            - name: MYSQL_USER
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: DATABASE_USER } }
-            - name: POSTGRES_PASSWORD
+            - name: MYSQL_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: DATABASE_PASSWORD } }
-          ports: [{ name: pg, containerPort: 5432 }]
+            - name: MYSQL_ROOT_PASSWORD   # development only: same generated secret
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: DATABASE_PASSWORD } }
+          ports: [{ name: mysql, containerPort: 3306 }]
           readinessProbe:
-            exec: { command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""] }
+            exec: { command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -u root -p\"$MYSQL_ROOT_PASSWORD\" --silent"] }
             periodSeconds: 5
+            initialDelaySeconds: 10
           # Dev data lives in emptyDir volumes, which count toward ephemeral storage.
-          resources: { requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 256Mi }, limits: { memory: 512Mi, ephemeral-storage: 2Gi } }
+          resources: { requests: { cpu: 100m, memory: 384Mi, ephemeral-storage: 256Mi }, limits: { memory: 1Gi, ephemeral-storage: 2Gi } }
           volumeMounts:
-            - { name: data, mountPath: /var/lib/postgresql/data }
-            - { name: run, mountPath: /var/run/postgresql }
+            - { name: data, mountPath: /var/lib/mysql }
+            - { name: run, mountPath: /var/run/mysqld }
             - { name: tmp, mountPath: /tmp }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
       volumes:
         - { name: data, emptyDir: {} }
         - { name: run, emptyDir: {} }
         - { name: tmp, emptyDir: {} }
+        - { name: init, configMap: { name: drivevault-mysql-init } }
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: drivevault-postgres }
+metadata: { name: drivevault-mysql }
 spec:
-  selector: {{- include "drivevault.selector" (dict "name" "drivevault-postgres" "root" .) | nindent 4 }}
-  ports: [{ name: pg, port: 5432, targetPort: pg }]
+  selector: {{- include "drivevault.selector" (dict "name" "drivevault-mysql" "root" .) | nindent 4 }}
+  ports: [{ name: mysql, port: 3306, targetPort: mysql }]
 ---
 apiVersion: apps/v1
 kind: Deployment

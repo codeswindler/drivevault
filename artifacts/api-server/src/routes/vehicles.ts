@@ -7,6 +7,7 @@ import { audit } from "../lib/audit";
 import { badRequest, conflict, forbidden, idParam, notFound, parse } from "../lib/http";
 import { LOCKING_STATUSES, formatVehicle, loadBook } from "../lib/loan-service";
 import { normalizePlate } from "../lib/validate";
+import { insertReturning, updateReturning } from "../lib/db-write";
 
 const router: IRouter = Router();
 
@@ -52,9 +53,7 @@ router.post("/vehicles", requirePermission("borrowers.manage"), async (req, res)
   if (custody === "released") custody = "pending_verification";
   if ((custody === "in_vault" || custody === "under_lien") && !["admin", "manager"].includes(me.role)) custody = "pending_verification";
 
-  const [created] = await db
-    .insert(vehiclesTable)
-    .values({
+  const [created] = await insertReturning(db, vehiclesTable, {
       customerId: owner.id,
       registrationNumber,
       make: body.make.trim(),
@@ -66,8 +65,7 @@ router.post("/vehicles", requirePermission("borrowers.manage"), async (req, res)
       valuationAmount: body.valuationAmount,
       logbookCustodyStatus: custody,
       trackerStatus: body.trackerStatus ?? "not_installed",
-    })
-    .returning();
+    });
   await audit(me, { action: "vehicle_registered", entityType: "vehicle", entityId: created.id, summary: `Registered ${registrationNumber} (${created.year} ${created.make} ${created.model}) for ${owner.fullName}`, amount: created.valuationAmount });
   res.status(201).json(formatVehicle(created));
 });
@@ -101,17 +99,13 @@ router.patch("/vehicles/:id", requireStaff, async (req, res) => {
   if (body.trackerStatus && body.trackerStatus !== v.trackerStatus) demand(me, "vault.manage", "You can't update trackers");
   if (body.valuationAmount !== undefined && body.valuationAmount !== v.valuationAmount) demand(me, "valuations.confirm", "You can't confirm valuations");
   if (body.color && body.color.trim() !== v.color) demand(me, "borrowers.manage", "You can't edit vehicles");
-  const [updated] = await db
-    .update(vehiclesTable)
-    .set({
+  const [updated] = await updateReturning(db, vehiclesTable, {
       ...(body.logbookCustodyStatus ? { logbookCustodyStatus: body.logbookCustodyStatus } : {}),
       ...(body.trackerStatus ? { trackerStatus: body.trackerStatus } : {}),
       // Staff entering a value is the inspection that turns a borrower's estimate into a valuation.
       ...(body.valuationAmount !== undefined ? { valuationAmount: body.valuationAmount, valuationConfirmed: true } : {}),
       ...(body.color ? { color: body.color.trim() } : {}),
-    })
-    .where(eq(vehiclesTable.id, id))
-    .returning();
+    }, eq(vehiclesTable.id, id));
 
   if (body.logbookCustodyStatus && body.logbookCustodyStatus !== v.logbookCustodyStatus) {
     await audit(me, { action: "custody_changed", entityType: "vehicle", entityId: id, summary: `Logbook for ${v.registrationNumber}: ${CUSTODY_LABEL[v.logbookCustodyStatus]} → ${CUSTODY_LABEL[body.logbookCustodyStatus]}` });

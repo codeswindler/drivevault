@@ -10,7 +10,7 @@ Started from a Replit export and rebuilt so every number comes from a real loan 
 | Microservices and messaging | TypeScript/Express API (system of record) and a Java 21 / Spring Boot 4 service, joined by RabbitMQ through a transactional outbox, publisher confirms, idempotent consumers, bounded retries and a dead-letter queue | `artifacts/api-server`, `services/collections-notification-service` |
 | Domain-driven design | Hexagonal layout (domain, use cases, adapters) in the Java service, enforced by ArchUnit; strict event parser as an anti-corruption layer | `services/.../domain`, `ArchitectureTest` |
 | APIs | OpenAPI 3.1 contract with generated clients; Swagger UI for both services | `lib/api-spec`, `/api/docs`, `/swagger-ui` |
-| Data | PostgreSQL (Drizzle; Flyway for the service's own schema), Redis for shared rate limits | `lib/db`, `db/migration` |
+| Data | MySQL 8.4 over TLS (Drizzle; Flyway for the service's own database), Redis for shared rate limits | `lib/db`, `db/migration` |
 | Security | Sessions and role permissions in the API; OAuth2/JWT (Keycloak) with role checks in the Java service; Redis rate limiting and lockout; TLS-only RabbitMQ; masked PII in events, logs and AI tools | see "Security controls" |
 | Observability | OpenTelemetry traces across HTTP and RabbitMQ (Jaeger), Prometheus metrics and alerts, Grafana dashboard, trace IDs in every log line | `ops/` |
 | AI integration | MCP server with read-only loan tools for assistants such as Claude | `artifacts/mcp-server` |
@@ -32,7 +32,7 @@ flowchart LR
   P -->|/api| API[Loan API<br/>Node / Express]
   AI -->|MCP stdio| MCP[MCP server<br/>read-only tools]
   MCP -->|staff session| API
-  API -->|ledger + outbox<br/>one transaction| PG[(PostgreSQL)]
+  API -->|ledger + outbox<br/>one transaction| PG[(MySQL 8.4)]
   API -->|rate limits| R[(Redis)]
   API -->|M-Pesa STK / C2B| D[Safaricom Daraja]
   API -. relay: confirmed publish .-> MQ{{RabbitMQ<br/>topic exchange}}
@@ -49,23 +49,19 @@ A payment is committed with its event in the same database transaction. The rela
 
 ## Run locally
 
-Prerequisites: Node 24, pnpm 10, Docker (or any Postgres).
+Prerequisites: Node 24, pnpm 10, Docker (or any MySQL 8.4).
 
 ```powershell
-docker start logbook-loans-db   # first time: see below
 pnpm install
+pnpm run db:up                  # MySQL 8.4 on 127.0.0.1:3308 (TLS required)
 pnpm run db:push                # create/update tables
 pnpm run dev:api                # API on http://localhost:8080/api
 pnpm run dev:web                # portal on http://localhost:5173 (proxies /api)
 ```
 
-First-time database container (dev-only credentials, matching `.env`):
+`db:up` starts the `mysql` service in `docker-compose.dev.yml` with development-only credentials. It creates two databases on one server: `drivevault` (the loan API's ledger and outbox) and `notifications` (owned by the Java service). The host port is 3308 so it doesn't clash with another MySQL on 3306; change it with `DRIVEVAULT_MYSQL_PORT`.
 
-```powershell
-docker run -d --name logbook-loans-db -e POSTGRES_USER=logbook -e POSTGRES_PASSWORD=logbook_dev -e POSTGRES_DB=logbook_loans -p 5433:5432 -v logbook-loans-pgdata:/var/lib/postgresql/data postgres:17-alpine
-```
-
-Copy `.env.example` to `.env` and set `DATABASE_URL`. Demo data seeds itself when the API starts on an empty database.
+Copy `.env.example` to `.env` and set `DATABASE_URL` (a `mysql://` URL). Every database connection uses TLS. `DATABASE_TLS` picks how strict that is: `verify` checks the server certificate and is the default in production (add `DATABASE_CA_FILE` for a private CA such as the RDS bundle); `require` encrypts without checking the certificate and is the default for local development, because the dev server's certificate is self-signed; `off` is for special cases only. Demo data seeds itself when the API starts on an empty database.
 
 `pnpm run db:reset` wipes the database and recreates the tables (refuses to run when `NODE_ENV=production`). Restart the API afterwards to reseed.
 
@@ -214,11 +210,11 @@ helm upgrade --install drivevault deploy/helm/drivevault -n drivevault --create-
 kubectl -n drivevault port-forward svc/drivevault-portal 8088:80
 ```
 
-All images run as numeric non-root users (the API on distroless). The chart's defaults are for a local cluster and include development-only PostgreSQL, RabbitMQ and Redis; for real environments set `devDependencies.enabled=false`, point `database`/`rabbitmq`/`redis` at managed services and supply secrets through `existingSecret`. `helm test drivevault -n drivevault` runs a smoke test.
+All images run as numeric non-root users (the API on distroless). The chart's defaults are for a local cluster and include development-only MySQL, RabbitMQ and Redis; for real environments set `devDependencies.enabled=false`, point `database`/`rabbitmq`/`redis` at managed services and supply secrets through `existingSecret`. `helm test drivevault -n drivevault` runs a smoke test.
 
 ## Cloud infrastructure (Terraform, not applied)
 
-`infra/terraform/aws` describes an AWS deployment in af-south-1: private VPC with flow logs, EKS with encrypted secrets and Pod Identity, RDS PostgreSQL (private, encrypted, backed up, generated password), Amazon MQ for RabbitMQ, ElastiCache Valkey with TLS and auth, immutable scanned ECR repositories, one rotating KMS key and Secrets Manager. `terraform validate` and `terraform test` (policy checks against a mocked AWS provider) run in CI. It has never been applied; doing so creates billable resources.
+`infra/terraform/aws` describes an AWS deployment in af-south-1: private VPC with flow logs, EKS with encrypted secrets and Pod Identity, RDS MySQL 8.4 (private, encrypted, TLS only, backed up, generated password), Amazon MQ for RabbitMQ, ElastiCache Valkey with TLS and auth, immutable scanned ECR repositories, one rotating KMS key and Secrets Manager. `terraform validate` and `terraform test` (policy checks against a mocked AWS provider) run in CI. It has never been applied; doing so creates billable resources.
 
 ## CI/CD and security gates
 
@@ -239,14 +235,15 @@ pnpm run test       # loan engine unit tests
 pnpm run test:e2e   # API end-to-end tests: needs the API running; they change data, so run pnpm run db:reset afterwards
 pnpm run typecheck
 pnpm run build
-pnpm run test:java   # Java unit + RabbitMQ/PostgreSQL integration tests (Docker needed)
+pnpm run test:java   # Java unit + RabbitMQ/MySQL integration tests (Docker needed)
 ```
 
 Loan events end to end. Run these against a **throwaway** database: the test refuses any database that isn't local or whose name doesn't contain "test".
 
 ```powershell
-docker run -d --name logbook-loans-testdb -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=logbook_test -p 127.0.0.1:5434:5432 postgres:17
-$env:DATABASE_URL="postgres://test:test-only@127.0.0.1:5434/logbook_test"; pnpm run db:push
+docker run -d --name logbook-loans-mysqltest -e MYSQL_ROOT_PASSWORD=test-only-root -e MYSQL_DATABASE=logbook_test -e MYSQL_USER=test -e MYSQL_PASSWORD=test-only -p 127.0.0.1:3307:3306 mysql:8.4
+docker exec logbook-loans-mysqltest mysql -uroot -ptest-only-root -e "CREATE DATABASE IF NOT EXISTS notifications; GRANT ALL ON notifications.* TO 'test'@'%'"
+$env:DATABASE_URL="mysql://test:test-only@127.0.0.1:3307/logbook_test"; pnpm run db:push
 pnpm run events:up
 # API on 8081 against the test DB, with RABBITMQ_URL set; worker against the same DB (NOTIFICATIONS_DB_* or dev:worker)
 $env:API_URL="http://localhost:8081/api"; pnpm run test:events

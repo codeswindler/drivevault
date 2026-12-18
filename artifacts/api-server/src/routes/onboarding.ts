@@ -34,6 +34,7 @@ import {
   userNames,
   type DocumentKind,
 } from "../lib/onboarding";
+import { insertReturning, updateReturning, pickFields } from "../lib/db-write";
 
 const router: IRouter = Router();
 /** Uploads arrive as base64 JSON, so these routes accept a bigger body than the 100 KB default. */
@@ -121,9 +122,7 @@ router.post("/auth/register", async (req, res) => {
 
   const passwordHash = await hashPassword(body.password);
   const { user, customer, vehicle } = await db.transaction(async (tx) => {
-    const [customer] = await tx
-      .insert(customersTable)
-      .values({
+    const [customer] = await insertReturning(tx, customersTable, {
         fullName,
         email,
         phone,
@@ -135,11 +134,8 @@ router.post("/auth/register", async (req, res) => {
         occupation: cleanText(body.occupation, 120),
         monthlyIncome: body.monthlyIncome ?? null,
         kraPin,
-      })
-      .returning();
-    const [vehicle] = await tx
-      .insert(vehiclesTable)
-      .values({
+      });
+    const [vehicle] = await insertReturning(tx, vehiclesTable, {
         customerId: customer.id,
         registrationNumber,
         make: v.make.trim(),
@@ -152,12 +148,8 @@ router.post("/auth/register", async (req, res) => {
         valuationConfirmed: false,
         logbookCustodyStatus: "pending_verification",
         trackerStatus: "not_installed",
-      })
-      .returning();
-    const [user] = await tx
-      .insert(usersTable)
-      .values({ email, fullName, role: "borrower", passwordHash, customerId: customer.id, mustChangePassword: false })
-      .returning();
+      });
+    const [user] = await insertReturning(tx, usersTable, { email, fullName, role: "borrower", passwordHash, customerId: customer.id, mustChangePassword: false });
     await audit(
       toAuthUser(user),
       {
@@ -213,9 +205,7 @@ async function storeDocument(customerId: number, input: { kind: DocumentKind; fi
   const file = decodeUpload(input);
   // A manager's own upload counts as checked; anything else waits for a second pair of eyes.
   const autoAccept = me.role === "admin" || (me.role === "manager" && can(me, "documents.review"));
-  const [doc] = await db
-    .insert(documentsTable)
-    .values({
+  const [doc] = pickFields(await insertReturning(db, documentsTable, {
       customerId,
       vehicleId: input.vehicleId ?? null,
       kind: input.kind,
@@ -227,8 +217,7 @@ async function storeDocument(customerId: number, input: { kind: DocumentKind; fi
       reviewedById: autoAccept ? me.id : null,
       reviewedAt: autoAccept ? new Date() : null,
       uploadedById: me.id,
-    })
-    .returning(documentMeta);
+    }), documentMeta);
   await audit(me, {
     action: "document_uploaded",
     entityType: "customer",
@@ -287,11 +276,7 @@ router.patch("/documents/:id", requirePermission("documents.review"), async (req
   const note = cleanText(body.note, 300);
   if (body.status === "rejected" && !note) throw badRequest("Say why the document is rejected, so the borrower can fix it");
   const [customer] = await db.select().from(customersTable).where(eq(customersTable.id, doc.customerId));
-  const [updated] = await db
-    .update(documentsTable)
-    .set({ status: body.status, reviewNote: note, reviewedById: me.id, reviewedAt: new Date() })
-    .where(eq(documentsTable.id, id))
-    .returning(documentMeta);
+  const [updated] = pickFields(await updateReturning(db, documentsTable, { status: body.status, reviewNote: note, reviewedById: me.id, reviewedAt: new Date() }, eq(documentsTable.id, id)), documentMeta);
   await audit(me, {
     action: body.status === "accepted" ? "document_accepted" : "document_rejected",
     entityType: "customer",
@@ -327,9 +312,7 @@ router.post("/customers/:id/contacts", requirePermission("borrowers.chat"), asyn
     const [login] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.customerId, customerId));
     if (!login) throw badRequest(`${customer.fullName} has no portal login, so a message would not be seen. Log a call or SMS instead.`);
   }
-  const [row] = await db
-    .insert(contactsTable)
-    .values({
+  const [row] = await insertReturning(db, contactsTable, {
       customerId,
       kind: body.kind,
       direction: body.kind === "note" ? "internal" : "outbound",
@@ -337,8 +320,7 @@ router.post("/customers/:id/contacts", requirePermission("borrowers.chat"), asyn
       outcome: body.kind === "note" || body.kind === "message" ? null : (body.outcome ?? null),
       visibleToBorrower: body.kind === "message",
       createdById: me.id,
-    })
-    .returning();
+    });
   await audit(me, {
     action: body.kind === "message" ? "message_sent" : "contact_logged",
     entityType: "customer",
@@ -361,10 +343,7 @@ router.post("/me/messages", requireBorrower, async (req, res) => {
     .from(contactsTable)
     .where(and(eq(contactsTable.customerId, me.customerId), eq(contactsTable.direction, "inbound")));
   if (n >= 200) throw badRequest("Message limit reached. Please call the branch.");
-  const [row] = await db
-    .insert(contactsTable)
-    .values({ customerId: me.customerId, kind: "message", direction: "inbound", body: text, visibleToBorrower: true, createdById: me.id })
-    .returning();
+  const [row] = await insertReturning(db, contactsTable, { customerId: me.customerId, kind: "message", direction: "inbound", body: text, visibleToBorrower: true, createdById: me.id });
   const names = await userNames([me.id]);
   res.status(201).json(formatContact(row, names, true));
 });

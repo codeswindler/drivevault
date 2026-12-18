@@ -1,4 +1,5 @@
-import { pgTable, serial, text, integer, boolean, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { mysqlTable, int, varchar, text, boolean, datetime, json, index } from "drizzle-orm/mysql-core";
 import { customersTable } from "./customers";
 import { loansTable } from "./loans";
 import { usersTable } from "./users";
@@ -8,12 +9,12 @@ import { paymentsTable } from "./payments";
  * M-Pesa (Daraja) connection, one row. Secrets are stored encrypted
  * (AES-256-GCM) and are never sent back to the browser.
  */
-export const gatewayConfigTable = pgTable("gateway_config", {
-  id: integer("id").primaryKey().default(1),
+export const gatewayConfigTable = mysqlTable("gateway_config", {
+  id: int("id").primaryKey().default(1),
   /** demo (nothing sent to Safaricom), sandbox or production */
-  environment: text("environment").notNull().default("demo"),
+  environment: varchar("environment", { length: 255 }).notNull().default("demo"),
   /** paybill or till */
-  shortcodeType: text("shortcode_type").notNull().default("paybill"),
+  shortcodeType: varchar("shortcode_type", { length: 255 }).notNull().default("paybill"),
   /** Paybill number, or the store number for a till. */
   shortcode: text("shortcode"),
   /** Till number customers pay to (tills only). */
@@ -28,61 +29,61 @@ export const gatewayConfigTable = pgTable("gateway_config", {
   /** Secret part of every callback path, so only Safaricom (who knows the URL) can post. */
   callbackToken: text("callback_token").notNull(),
   stkEnabled: boolean("stk_enabled").notNull().default(true),
-  c2bRegisteredAt: timestamp("c2b_registered_at", { withTimezone: true }),
+  c2bRegisteredAt: datetime("c2b_registered_at", { mode: "date", fsp: 3 }),
   c2bRegisteredUrl: text("c2b_registered_url"),
   c2bRegisterResult: text("c2b_register_result"),
-  lastTestAt: timestamp("last_test_at", { withTimezone: true }),
+  lastTestAt: datetime("last_test_at", { mode: "date", fsp: 3 }),
   lastTestResult: text("last_test_result"),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
 });
 
 /** One "enter your PIN" prompt sent to a phone. */
-export const stkRequestsTable = pgTable(
+export const stkRequestsTable = mysqlTable(
   "stk_requests",
   {
-    id: serial("id").primaryKey(),
-    loanId: integer("loan_id").notNull().references(() => loansTable.id, { onDelete: "restrict" }),
-    customerId: integer("customer_id").notNull().references(() => customersTable.id, { onDelete: "restrict" }),
-    requestedById: integer("requested_by_id").references(() => usersTable.id, { onDelete: "set null" }),
+    id: int("id").autoincrement().primaryKey(),
+    loanId: int("loan_id").notNull().references(() => loansTable.id, { onDelete: "restrict" }),
+    customerId: int("customer_id").notNull().references(() => customersTable.id, { onDelete: "restrict" }),
+    requestedById: int("requested_by_id").references(() => usersTable.id, { onDelete: "set null" }),
     /** borrower or staff */
     channel: text("channel").notNull(),
     phone: text("phone").notNull(),
-    amount: integer("amount").notNull(),
+    amount: int("amount").notNull(),
     environment: text("environment").notNull(),
     merchantRequestId: text("merchant_request_id"),
-    checkoutRequestId: text("checkout_request_id").unique(),
+    checkoutRequestId: varchar("checkout_request_id", { length: 255 }).unique(),
     /** pending, paid, failed, cancelled, expired */
-    status: text("status").notNull().default("pending"),
-    resultCode: integer("result_code"),
+    status: varchar("status", { length: 255 }).notNull().default("pending"),
+    resultCode: int("result_code"),
     resultDesc: text("result_desc"),
     receipt: text("receipt"),
-    paymentId: integer("payment_id").references(() => paymentsTable.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    completedAt: timestamp("completed_at", { withTimezone: true }),
+    paymentId: int("payment_id").references(() => paymentsTable.id, { onDelete: "set null" }),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
+    completedAt: datetime("completed_at", { mode: "date", fsp: 3 }),
   },
   (t) => [index("stk_loan_idx").on(t.loanId)],
 );
 
 /** Money Safaricom told us about (paybill/till confirmations and STK results that could not be posted). */
-export const gatewayReceiptsTable = pgTable("gateway_receipts", {
-  id: serial("id").primaryKey(),
+export const gatewayReceiptsTable = mysqlTable("gateway_receipts", {
+  id: int("id").autoincrement().primaryKey(),
   /** M-Pesa transaction code; unique so a repeated callback is ignored. */
-  transId: text("trans_id").notNull().unique(),
+  transId: varchar("trans_id", { length: 255 }).notNull().unique(),
   source: text("source").notNull(),
-  amount: integer("amount").notNull(),
+  amount: int("amount").notNull(),
   accountReference: text("account_reference"),
   phone: text("phone"),
   payerName: text("payer_name"),
-  paidAt: timestamp("paid_at", { withTimezone: true }).notNull(),
+  paidAt: datetime("paid_at", { mode: "date", fsp: 3 }).notNull(),
   /** posted, unmatched, resolved, dismissed */
   status: text("status").notNull(),
   reason: text("reason"),
-  loanId: integer("loan_id").references(() => loansTable.id, { onDelete: "set null" }),
-  paymentId: integer("payment_id").references(() => paymentsTable.id, { onDelete: "set null" }),
-  resolvedById: integer("resolved_by_id").references(() => usersTable.id, { onDelete: "set null" }),
+  loanId: int("loan_id").references(() => loansTable.id, { onDelete: "set null" }),
+  paymentId: int("payment_id").references(() => paymentsTable.id, { onDelete: "set null" }),
+  resolvedById: int("resolved_by_id").references(() => usersTable.id, { onDelete: "set null" }),
   resolvedNote: text("resolved_note"),
-  raw: jsonb("raw"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  raw: json("raw"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
 });
 
 export type GatewayConfigRecord = typeof gatewayConfigTable.$inferSelect;

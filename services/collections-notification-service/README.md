@@ -6,7 +6,7 @@ It **does not send anything**. A job's status is `PENDING`, which means it is qu
 
 It also **never touches money**. Loans, payments, balances and approvals belong to the loan API (`artifacts/api-server`) and its `public` schema. This service owns only the `notifications` schema.
 
-- Java 21, Spring Boot **4.2.0**, Spring AMQP (RabbitMQ), JDBC, Flyway, PostgreSQL.
+- Java 21, Spring Boot **4.2.0**, Spring AMQP (RabbitMQ), JDBC, Flyway, MySQL 8.4 (its own `notifications` database, TLS required).
 - Built with the checked-in Maven Wrapper (`mvnw` / `mvnw.cmd`, Maven 3.10.2). A system Maven is not needed.
 
 ## How it fits
@@ -127,7 +127,7 @@ pnpm run test:java      # or: .\mvnw.cmd test   (needs Docker for Testcontainers
 ```
 
 - `EventParserTest`, `NotificationPlannerTest` and `RetryConfigTest` are unit tests. They cover the contract, versions, unknown fields, PII guard, planning and the retry rules.
-- `LoanEventFlowIntegrationTest` runs against real RabbitMQ and PostgreSQL containers. It checks that:
+- `LoanEventFlowIntegrationTest` runs against real RabbitMQ and MySQL containers. It checks that:
   - one event creates one job;
   - five duplicate deliveries still create one job;
   - malformed JSON and version-2 events go to the DLQ, with no job and no body in the logs;

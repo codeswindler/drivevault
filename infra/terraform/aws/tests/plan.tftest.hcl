@@ -18,6 +18,10 @@ run "staging_plan_is_secure" {
     error_message = "The database password must be generated and kept in Secrets Manager."
   }
   assert {
+    condition     = aws_db_instance.main.engine == "mysql" && anytrue([for p in aws_db_parameter_group.mysql.parameter : p.name == "require_secure_transport" && p.value == "1"])
+    error_message = "The MySQL ledger must refuse connections that are not TLS."
+  }
+  assert {
     condition     = aws_mq_broker.events.publicly_accessible == false
     error_message = "RabbitMQ must not be public."
   }

@@ -6,11 +6,14 @@ spring:
   application:
     name: collections-notification-service
   datasource:
-    url: ${NOTIFICATIONS_DB_URL:jdbc:postgresql://localhost:5433/logbook_loans}
-    username: ${NOTIFICATIONS_DB_USER:postgres}
+    # TLS required (sslMode=VERIFY_IDENTITY in production, with the RDS CA in the trust store);
+    # the session runs in UTC so stored times are UTC.
+    url: ${NOTIFICATIONS_DB_URL:jdbc:mysql://localhost:3306/notifications?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${NOTIFICATIONS_DB_USER:drivevault}
     password: ${NOTIFICATIONS_DB_PASSWORD:}
   flyway:
-    # This service owns only the "notifications" schema; the loan API owns "public".
+    # This service owns only the "notifications" database; the loan API owns its own database
+    # on the same server and never touches this one.
     schemas: notifications
     default-schema: notifications
     create-schemas: true

@@ -34,7 +34,7 @@ pipeline {
         stage('Java: tests, architecture, coverage gate') {
           steps {
             dir('services/collections-notification-service') {
-              // Testcontainers needs the Docker socket for the RabbitMQ/PostgreSQL integration tests.
+              // Testcontainers needs the Docker socket for the RabbitMQ/MySQL integration tests.
               sh '''docker run --rm -v "$PWD:/src" -w /src -v /var/run/docker.sock:/var/run/docker.sock \
                     -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal --add-host host.docker.internal:host-gateway \
                     eclipse-temurin:21-jdk sh ./mvnw -B verify'''

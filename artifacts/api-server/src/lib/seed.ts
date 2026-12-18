@@ -33,6 +33,7 @@ import { hashPassword } from "./auth";
 import { addDays, addMonths, buildSchedule, ltvPercent, nairobiDate } from "./loan-engine";
 import { refreshLoan } from "./loan-service";
 import { getSettings } from "./settings";
+import { insertReturning } from "./db-write";
 
 export const DEMO_PASSWORDS = {
   owner: "Owner2026!",
@@ -68,31 +69,23 @@ async function seedDemo() {
   const today = nairobiDate();
   const ago = (days: number) => addDays(today, -days);
 
-  const [owner, manager, officer, manager2] = await db
-    .insert(usersTable)
-    .values([
+  const [owner, manager, officer, manager2] = await insertReturning(db, usersTable, [
       { email: "owner@drivevault.test", fullName: "Daniel Kiprop", role: "admin", passwordHash: await hashPassword(DEMO_PASSWORDS.owner) },
       { email: "manager@drivevault.test", fullName: "Achieng Otieno", role: "manager", passwordHash: await hashPassword(DEMO_PASSWORDS.manager) },
       { email: "officer@drivevault.test", fullName: "Peter Mwangi", role: "officer", passwordHash: await hashPassword(DEMO_PASSWORDS.officer) },
       { email: "manager2@drivevault.test", fullName: "Samuel Kariuki", role: "manager", passwordHash: await hashPassword(DEMO_PASSWORDS.manager) },
-    ])
-    .returning();
+    ]);
 
-  const [wanjiku, david, amina, brian, faith, joseph] = await db
-    .insert(customersTable)
-    .values([
+  const [wanjiku, david, amina, brian, faith, joseph] = await insertReturning(db, customersTable, [
       { fullName: "Wanjiku Njoroge", email: "wanjiku.njoroge@kencraft.co.ke", phone: "+254 712 348 901", nationalId: "28451903", location: "Westlands, Nairobi", kycStatus: "verified", creditScore: 785, createdAt: at(ago(200)) },
       { fullName: "David Ochieng", email: "d.ochieng@riftlogistics.co.ke", phone: "+254 722 910 442", nationalId: "31209448", location: "Kilimani, Nairobi", kycStatus: "verified", creditScore: 740, createdAt: at(ago(140)) },
       { fullName: "Amina Hassan", email: "amina.hassan@coastlineimports.co.ke", phone: "+254 733 501 229", nationalId: "29874115", location: "Nyali, Mombasa", kycStatus: "verified", creditScore: 812, createdAt: at(ago(215)) },
       { fullName: "Brian Kamau", email: "brian.kamau@apexbuilders.co.ke", phone: "+254 701 662 819", nationalId: "33908214", location: "Ruaka, Kiambu", kycStatus: "verified", creditScore: 615, createdAt: at(ago(130)) },
       { fullName: "Faith Mutua", email: "faith.mutua@solarismed.co.ke", phone: "+254 798 204 510", nationalId: "35112098", location: "Karen, Nairobi", kycStatus: "pending", creditScore: 710, createdAt: at(ago(6)) },
       { fullName: "Joseph Otieno", email: "joseph.otieno@lakesidefresh.co.ke", phone: "+254 711 205 377", nationalId: "30558721", location: "Kisumu", kycStatus: "verified", creditScore: 698, createdAt: at(ago(4)) },
-    ])
-    .returning();
+    ]);
 
-  const [prado, forester, mercedes, cx5, tiguan, hilux, fielder] = await db
-    .insert(vehiclesTable)
-    .values([
+  const [prado, forester, mercedes, cx5, tiguan, hilux, fielder] = await insertReturning(db, vehiclesTable, [
       { customerId: wanjiku.id, registrationNumber: "KDG 412T", make: "Toyota", model: "Land Cruiser Prado", year: 2019, color: "Pearl White", chassisNumber: "TRJ1500084912", logbookNumber: "LB-KE-904812", valuationAmount: 5_800_000, logbookCustodyStatus: "under_lien", trackerStatus: "active", createdAt: at(ago(175)) },
       { customerId: david.id, registrationNumber: "KDA 889P", make: "Subaru", model: "Forester XT", year: 2018, color: "Metallic Slate", chassisNumber: "SJG049201KE", logbookNumber: "LB-KE-772310", valuationAmount: 2_650_000, logbookCustodyStatus: "under_lien", trackerStatus: "active", createdAt: at(ago(135)) },
       { customerId: amina.id, registrationNumber: "KDJ 104M", make: "Mercedes-Benz", model: "C200 AMG Line", year: 2020, color: "Obsidian Black", chassisNumber: "WDD2050422R510", logbookNumber: "LB-KE-881209", valuationAmount: 4_200_000, logbookCustodyStatus: "released", trackerStatus: "not_installed", createdAt: at(ago(210)) },
@@ -100,8 +93,7 @@ async function seedDemo() {
       { customerId: faith.id, registrationNumber: "KDK 556R", make: "Volkswagen", model: "Tiguan R-Line", year: 2021, color: "Deep Forest Green", chassisNumber: "WVGZZZ5NZMW029", logbookNumber: "LB-KE-948215", valuationAmount: 3_900_000, logbookCustodyStatus: "pending_verification", trackerStatus: "not_installed", createdAt: at(ago(6)) },
       { customerId: wanjiku.id, registrationNumber: "KDF 219B", make: "Toyota", model: "Hilux Double Cab", year: 2020, color: "Silver Metallic", chassisNumber: "GUN125441029", logbookNumber: "LB-KE-912044", valuationAmount: 4_400_000, logbookCustodyStatus: "under_lien", trackerStatus: "active", createdAt: at(ago(80)) },
       { customerId: joseph.id, registrationNumber: "KCZ 318F", make: "Toyota", model: "Fielder", year: 2016, color: "Silver", chassisNumber: "NZE1616045521", logbookNumber: "LB-KE-603318", valuationAmount: 1_200_000, logbookCustodyStatus: "in_vault", trackerStatus: "active", createdAt: at(ago(4)) },
-    ])
-    .returning();
+    ]);
 
   type Plan = {
     n: string; c: typeof wanjiku; v: typeof prado; p: number; r: number; t: number;
@@ -132,30 +124,24 @@ async function seedDemo() {
     const created = at(ago(plan.createdDaysAgo), 8);
     if (plan.status === "pending_approval") {
       const q = buildSchedule(plan.p, plan.r, plan.t, addMonths(today, 1));
-      const [loan] = await db
-        .insert(loansTable)
-        .values({
+      const [loan] = await insertReturning(db, loansTable, {
           loanNumber: plan.n, customerId: plan.c.id, vehicleId: plan.v.id, principalAmount: plan.p, interestRateMonthly: plan.r, termMonths: plan.t,
           monthlyInstallment: q.monthlyInstallment, totalPayable: q.totalPayable, remainingBalance: q.totalPayable, principalOutstanding: plan.p,
           ltvRatio: ltvPercent(plan.p, plan.v.valuationAmount), status: "pending_approval", purpose: plan.purpose, notes: plan.notes ?? null,
           createdById: plan.createdBy, channel: "branch", createdAt: created,
-        })
-        .returning();
+        });
       await db.insert(auditEventsTable).values({ actorId: plan.createdBy, actorName: plan.createdBy === officer.id ? officer.fullName : manager.fullName, action: "loan_applied", entityType: "loan", entityId: loan.id, summary: `Application ${plan.n} for ${plan.c.fullName}: KES ${plan.p.toLocaleString("en-KE")} over ${plan.t} months at ${plan.r}%/mo`, amount: plan.p, createdAt: created });
       continue;
     }
     const disbursedOn = ago(plan.disbursedDaysAgo!);
     const firstDue = addMonths(disbursedOn, 1);
     const q = buildSchedule(plan.p, plan.r, plan.t, firstDue);
-    const [loan] = await db
-      .insert(loansTable)
-      .values({
+    const [loan] = await insertReturning(db, loansTable, {
         loanNumber: plan.n, customerId: plan.c.id, vehicleId: plan.v.id, principalAmount: plan.p, interestRateMonthly: plan.r, termMonths: plan.t,
         monthlyInstallment: q.monthlyInstallment, totalPayable: q.totalPayable, remainingBalance: q.totalPayable, principalOutstanding: plan.p,
         ltvRatio: ltvPercent(plan.p, plan.v.valuationAmount), status: "active", disbursedAt: at(disbursedOn, 6), firstDueDate: firstDue,
         purpose: plan.purpose, notes: plan.notes ?? null, createdById: plan.createdBy, approvedById: plan.approvedBy, channel: "branch", createdAt: created,
-      })
-      .returning();
+      });
     const approver = [manager, manager2].find((m) => m.id === plan.approvedBy)!;
     await db.insert(auditEventsTable).values([
       { actorId: officer.id, actorName: officer.fullName, action: "loan_applied", entityType: "loan", entityId: loan.id, summary: `Application ${plan.n} for ${plan.c.fullName}`, amount: plan.p, createdAt: created },
@@ -177,10 +163,7 @@ async function seedDemo() {
       paid += amount;
     }
     for (const p of pays) {
-      const [pay] = await db
-        .insert(paymentsTable)
-        .values({ loanId: loan.id, customerId: plan.c.id, amount: p.amount, paymentMethod: p.method, referenceCode: p.ref, paidAt: at(p.date, 8), status: "completed", recordedById: officer.id, confirmedById: officer.id, createdAt: at(p.date, 8) })
-        .returning();
+      const [pay] = await insertReturning(db, paymentsTable, { loanId: loan.id, customerId: plan.c.id, amount: p.amount, paymentMethod: p.method, referenceCode: p.ref, paidAt: at(p.date, 8), status: "completed", recordedById: officer.id, confirmedById: officer.id, createdAt: at(p.date, 8) });
       await db.insert(auditEventsTable).values({ actorId: officer.id, actorName: officer.fullName, action: "payment_posted", entityType: "payment", entityId: pay.id, summary: `Posted KES ${p.amount.toLocaleString("en-KE")} to ${plan.n} (${p.ref})`, amount: p.amount, details: { loanId: loan.id }, createdAt: at(p.date, 8) });
     }
     await refreshLoan(loan.id);
@@ -257,37 +240,25 @@ async function seedOnboarding(x: { today: string; ago: (d: number) => string; of
   const s = await getSettings();
   const at = (isoDate: string, hourUtc = 7) => new Date(`${isoDate}T${String(hourUtc).padStart(2, "0")}:00:00Z`);
 
-  const [grace] = await db
-    .insert(customersTable)
-    .values({
+  const [grace] = await insertReturning(db, customersTable, {
       fullName: "Grace Wambui", email: "grace.wambui@greenleafsalon.co.ke", phone: "+254 724 118 360", nationalId: "36228410",
       location: "Kasarani, Nairobi", kycStatus: "pending", creditScore: 650, source: "self_signup",
       occupation: "Salon owner", monthlyIncome: 180_000, kraPin: "A014227839K", createdAt: at(ago(1), 6),
-    })
-    .returning();
-  const [crv] = await db
-    .insert(vehiclesTable)
-    .values({
+    });
+  const [crv] = await insertReturning(db, vehiclesTable, {
       customerId: grace.id, registrationNumber: "KDB 774Q", make: "Honda", model: "CR-V", year: 2018, color: "Lunar Silver",
       chassisNumber: "RW11804471KE", logbookNumber: "LB-KE-774360", valuationAmount: 2_400_000, valuationConfirmed: false,
       logbookCustodyStatus: "pending_verification", trackerStatus: "not_installed", createdAt: at(ago(1), 6),
-    })
-    .returning();
-  const [graceUser] = await db
-    .insert(usersTable)
-    .values({ email: grace.email, fullName: grace.fullName, role: "borrower", customerId: grace.id, passwordHash: await hashPassword(DEMO_PASSWORDS.borrower), lastLoginAt: at(ago(1), 7) })
-    .returning();
+    });
+  const [graceUser] = await insertReturning(db, usersTable, { email: grace.email, fullName: grace.fullName, role: "borrower", customerId: grace.id, passwordHash: await hashPassword(DEMO_PASSWORDS.borrower), lastLoginAt: at(ago(1), 7) });
   const p = 900_000, t = 12, r = s.defaultInterestRateMonthly;
   const q = buildSchedule(p, r, t, addMonths(x.today, 1));
-  const [loan] = await db
-    .insert(loansTable)
-    .values({
+  const [loan] = await insertReturning(db, loansTable, {
       loanNumber: "LN-2026-0174", customerId: grace.id, vehicleId: crv.id, principalAmount: p, interestRateMonthly: r, termMonths: t,
       monthlyInstallment: q.monthlyInstallment, totalPayable: q.totalPayable, remainingBalance: q.totalPayable, principalOutstanding: p,
       ltvRatio: ltvPercent(p, crv.valuationAmount), status: "pending_approval", purpose: "Second salon chair set and stock",
       createdById: graceUser.id, channel: "portal", createdAt: at(ago(1), 6),
-    })
-    .returning();
+    });
   const front = demoScanPng([37, 99, 235], 4);
   const back = demoScanPng([30, 64, 175], 3);
   const logbook = demoScanPng([15, 118, 110], 4);

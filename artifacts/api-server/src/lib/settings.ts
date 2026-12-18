@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db, settingsTable, type SettingsRecord } from "@workspace/db";
+import { insertIgnoreReturning } from "./db-write";
 
 export async function getSettings(): Promise<SettingsRecord> {
   const [row] = await db.select().from(settingsTable).where(eq(settingsTable.id, 1));
   if (row) return row;
-  const [created] = await db.insert(settingsTable).values({ id: 1 }).onConflictDoNothing().returning();
+  const [created] = await insertIgnoreReturning(db, settingsTable, { id: 1 });
   if (created) return created;
   const [again] = await db.select().from(settingsTable).where(eq(settingsTable.id, 1));
   return again;

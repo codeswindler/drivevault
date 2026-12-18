@@ -18,6 +18,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { pool } from "@workspace/db";
 
+/** Runs a query on the API's MySQL database and returns the rows. */
+const q = async (text: string, params: unknown[] = []) => (await pool.query(text, params))[0] as any[];
+
 const API = process.env.API_URL ?? "http://localhost:8080/api";
 const RABBIT = process.env.RABBITMQ_CONTAINER ?? "logbook-loans-rabbitmq";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -61,11 +64,11 @@ async function waitFor<T>(what: string, fn: () => Promise<T | null | undefined |
 }
 
 const outboxFor = async (aggregateType: string, aggregateId: number, eventType: string) =>
-  (await pool.query("select * from outbox_events where aggregate_type = $1 and aggregate_id = $2 and event_type = $3", [aggregateType, String(aggregateId), eventType])).rows;
-const jobsFor = async (eventId: string) => (await pool.query("select * from notifications.notification_jobs where event_id = $1", [eventId])).rows;
+  (await q("select * from outbox_events where aggregate_type = ? and aggregate_id = ? and event_type = ?", [aggregateType, String(aggregateId), eventType]));
+const jobsFor = async (eventId: string) => (await q("select * from notifications.notification_jobs where event_id = ?", [eventId]));
 
 before(async () => {
-  const u = new URL(process.env.DATABASE_URL ?? "postgres://missing");
+  const u = new URL(process.env.DATABASE_URL ?? "mysql://missing");
   assert.ok(["localhost", "127.0.0.1", "::1"].includes(u.hostname) && /test/i.test(u.pathname), "refusing to run: DATABASE_URL must be a local database whose name contains 'test'");
   await owner.login("owner@drivevault.test", "Owner2026!");
   await manager.login("manager@drivevault.test", "Manager2026!");
@@ -94,7 +97,7 @@ test("a payment posted through the API becomes exactly one notification job, and
   assert.ok(row, "outbox row written with the payment");
   assert.deepEqual(Object.keys(row.payload).sort(), ["amount", "channel", "currency", "customerId", "loanId", "loanNumber", "paymentId"], "identifiers and amounts only");
   // ...published after commit, once the broker confirms...
-  await waitFor("outbox row published", async () => (await pool.query("select status from outbox_events where id = $1", [row.id])).rows[0]?.status === "published");
+  await waitFor("outbox row published", async () => (await q("select status from outbox_events where id = ?", [row.id]))[0]?.status === "published");
   // ...and consumed into exactly one job.
   const jobs = await waitFor("notification job", async () => {
     const j = await jobsFor(row.id);
@@ -144,10 +147,10 @@ test("reversals and approvals emit their own events and jobs", async () => {
 });
 
 test("a failed change writes no event (the outbox rolls back with it)", async () => {
-  const before = Number((await pool.query("select count(*) from outbox_events")).rows[0].count);
+  const before = Number((await q("select count(*) as count from outbox_events"))[0].count);
   const r = await officer.post("/payments", { loanId, amount: 999_999_999, paymentMethod: "cash" });
   assert.equal(r.status, 400);
-  const afterCount = Number((await pool.query("select count(*) from outbox_events")).rows[0].count);
+  const afterCount = Number((await q("select count(*) as count from outbox_events"))[0].count);
   assert.equal(afterCount, before);
 });
 
@@ -159,7 +162,7 @@ test("broker outage: payments still succeed, events wait in the outbox, then pub
     const [row] = await outboxFor("payment", p.data.id, "payment.recorded");
     assert.ok(row);
     const failed = await waitFor("a failed publish attempt", async () => {
-      const r = (await pool.query("select status, attempts, last_error from outbox_events where id = $1", [row.id])).rows[0];
+      const r = (await q("select status, attempts, last_error from outbox_events where id = ?", [row.id]))[0];
       return r.attempts > 0 ? r : null;
     });
     assert.equal(failed.status, "pending", "kept for retry");
@@ -167,7 +170,7 @@ test("broker outage: payments still succeed, events wait in the outbox, then pub
 
     execFileSync("docker", ["start", RABBIT], { stdio: "ignore" });
     // Backoff after one failed attempt is a few seconds; allow for broker start-up too.
-    await waitFor("outbox row published after recovery", async () => (await pool.query("select status from outbox_events where id = $1", [row.id])).rows[0]?.status === "published", 90_000);
+    await waitFor("outbox row published after recovery", async () => (await q("select status from outbox_events where id = ?", [row.id]))[0]?.status === "published", 90_000);
     const jobs = await waitFor("job after recovery", async () => {
       const j = await jobsFor(row.id);
       return j.length ? j : null;
@@ -179,10 +182,10 @@ test("broker outage: payments still succeed, events wait in the outbox, then pub
 });
 
 test("every published event has exactly one job (no duplicates anywhere)", async () => {
-  await waitFor("outbox drained", async () => Number((await pool.query("select count(*) from outbox_events where status = 'pending'")).rows[0].count) === 0, 60_000);
+  await waitFor("outbox drained", async () => Number((await q("select count(*) as count from outbox_events where status = 'pending'"))[0].count) === 0, 60_000);
   await sleep(1500);
-  const dupes = (await pool.query("select event_id, count(*) from notifications.notification_jobs group by event_id having count(*) > 1")).rows;
+  const dupes = (await q("select event_id, count(*) from notifications.notification_jobs group by event_id having count(*) > 1"));
   assert.deepEqual(dupes, []);
-  const missing = (await pool.query("select o.id from outbox_events o left join notifications.notification_jobs j on j.event_id = o.id where o.status = 'published' and j.id is null")).rows;
+  const missing = (await q("select o.id from outbox_events o left join notifications.notification_jobs j on j.event_id = o.id where o.status = 'published' and j.id is null"));
   assert.deepEqual(missing, [], "every published event produced a job");
 });

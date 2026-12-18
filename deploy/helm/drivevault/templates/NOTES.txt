@@ -6,6 +6,6 @@ DriveVault is installing.
 
 {{- if .Values.devDependencies.enabled }}
 
-Development dependencies (PostgreSQL, RabbitMQ, Redis) are running inside the release with
+Development dependencies (MySQL, RabbitMQ, Redis) are running inside the release with
 ephemeral storage and development credentials. Do not use this configuration in production.
 {{- end }}
