@@ -50,6 +50,15 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run build
       - run: pnpm run db:push
+      - name: Built API bundle starts and serves its contract
+        run: |
+          cd artifacts/api-server
+          PORT=8090 node --enable-source-maps ./dist/index.mjs > ../../api-dist.log 2>&1 &
+          PID=$!
+          for _ in $(seq 1 60); do curl -sf http://localhost:8090/api/healthz && break; sleep 1; done
+          curl -sf http://localhost:8090/api/healthz | grep -q '"ok"'
+          curl -sf http://localhost:8090/api/openapi.yaml | grep -q "openapi:"
+          kill -TERM "$PID"; wait "$PID"
       # Unit and end-to-end tests run with V8 coverage on; the API flushes its coverage when it
       # receives SIGTERM, then c8 maps it back to the TypeScript sources for SonarCloud.
       - name: Unit tests
@@ -60,8 +69,9 @@ jobs:
         env:
           NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/v8
         run: |
+          # Run from the TypeScript source: coverage mapped through the esbuild bundle is unreliable.
           cd artifacts/api-server
-          DEMO_STK_DELAY_MS=1500 node --enable-source-maps ./dist/index.mjs > ../../api.log 2>&1 &
+          DEMO_STK_DELAY_MS=1500 node --import tsx --import ./e2e/yaml-text-loader.mjs src/index.ts > ../../api.log 2>&1 &
           API_PID=$!
           cd ../..
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/healthz && break; sleep 1; done

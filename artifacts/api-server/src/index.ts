@@ -50,7 +50,7 @@ async function start() {
     logger.info({ signal }, "Shutting down");
     setTimeout(() => process.exit(1), 20_000).unref();
     server.close(() => {
-      Promise.allSettled([stopOutboxRelay(), shutdownTelemetry()]).finally(() => process.exit(0));
+      void Promise.allSettled([stopOutboxRelay(), shutdownTelemetry()]).finally(() => process.exit(0));
     });
     server.closeIdleConnections();
   };
