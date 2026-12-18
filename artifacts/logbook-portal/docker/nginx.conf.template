@@ -20,6 +20,11 @@ server {
     }
 
     location /assets/ {
+        # nginx drops server-level add_header lines in any location that sets its own,
+        # so the security headers are repeated here.
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header X-Frame-Options DENY always;
         expires 1y;
         add_header Cache-Control "public, immutable";
         try_files $uri =404;
@@ -33,6 +38,11 @@ server {
 
     # Single-page app: unknown paths load index.html.
     location / {
+        # nginx drops server-level add_header lines in any location that sets its own,
+        # so the security headers are repeated here.
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header X-Frame-Options DENY always;
         add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }
