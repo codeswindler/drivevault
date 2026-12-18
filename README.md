@@ -47,6 +47,10 @@ flowchart LR
 
 A payment is committed with its event in the same database transaction. The relay publishes it to RabbitMQ only after commit and marks it sent only when the broker confirms it was routed. The Java service turns each event into exactly one notification job, whatever the number of deliveries. The API stays the only owner of money, approvals and payment state.
 
+## Production
+
+Runs on a single VPS behind its existing nginx: see [`deploy/vps/README.md`](deploy/vps/README.md) (one installer, free-port detection, HTTPS, daily backups).
+
 ## Run locally
 
 Prerequisites: Node 24, pnpm 10, Docker (or any MySQL 8.4).
