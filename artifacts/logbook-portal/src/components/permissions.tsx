@@ -5,7 +5,6 @@ import {
   getGetMeQueryKey,
   getGetPermissionsQueryKey,
   useGetPermissions,
-  useSetRolePermissions,
   useSetUserPermissions,
   type PermissionsOverview,
   type User,
@@ -18,15 +17,14 @@ import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
- * Who can do what. Rows are actions, grouped. The first two columns are the
- * defaults for each role; the rest are the actual people, where a click adds
- * or removes one permission for that person only. The owner always has all.
+ * One person's permissions. Rows are actions, grouped, each with a switch that
+ * changes only this person. Anything that differs from what their role starts
+ * with is marked in amber. The owner always has everything.
  */
-export function PermissionsMatrix({ staff }: { staff: User[] }) {
+export function UserPermissions({ user: u }: { user: User }) {
   const { data, isLoading, isError, refetch } = useGetPermissions();
   const qc = useQueryClient();
   const { toast } = useToast();
-  const setRole = useSetRolePermissions();
   const setUser = useSetUserPermissions();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -37,127 +35,77 @@ export function PermissionsMatrix({ staff }: { staff: User[] }) {
   };
   const fail = (e: unknown) => toast({ title: "Not changed", description: errMsg(e), variant: "destructive" });
 
-  if (isError) return <Panel title="Who can do what"><ErrorState onRetry={() => refetch()} /></Panel>;
-  if (isLoading || !data) return <Panel title="Who can do what"><LoadingBlock /></Panel>;
+  const title = <span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-primary" />What {u.fullName.split(" ")[0]} can do</span>;
+  if (isError) return <Panel title={title}><ErrorState onRetry={() => refetch()} /></Panel>;
+  if (isLoading || !data) return <Panel title={title}><LoadingBlock /></Panel>;
 
-  const label = (k: string) => data.catalog.find((p) => p.key === k)?.label ?? k;
-  const people = staff.filter((u) => u.active).map((u) => ({ u, p: data.users.find((x) => x.userId === u.id) })).filter((x) => x.p);
-  const groups = [...new Set(data.catalog.map((p) => p.group))];
+  const p = data.users.find((x) => x.userId === u.id);
+  const owner = u.role === "admin";
+  const label = (k: string) => data.catalog.find((c) => c.key === k)?.label ?? k;
+  const groups = [...new Set(data.catalog.map((c) => c.group))];
+  const current = p?.permissions ?? [];
+  const custom = (p?.added.length ?? 0) + (p?.removed.length ?? 0);
 
-  const toggleRole = (role: "manager" | "officer", key: string) => {
-    const has = data.roles[role].includes(key);
-    const next = has ? data.roles[role].filter((k) => k !== key) : [...data.roles[role], key];
-    setBusy(`${role}:${key}`);
-    setRole.mutate({ role, data: { permissions: next } }, {
-      onSuccess: (fresh) => apply(fresh, has ? "Removed from role" : "Added to role", `${ROLE_LABEL[role]}s ${has ? "can no longer" : "can now"}: ${label(key)}`),
-      onError: fail,
-      onSettled: () => setBusy(null),
-    });
-  };
-  const toggleUser = (u: User, current: string[], key: string) => {
+  const toggle = (key: string) => {
     const has = current.includes(key);
     const next = has ? current.filter((k) => k !== key) : [...current, key];
-    setBusy(`${u.id}:${key}`);
+    setBusy(key);
     setUser.mutate({ id: u.id, data: { permissions: next } }, {
       onSuccess: (fresh) => apply(fresh, has ? "Permission removed" : "Permission given", `${u.fullName} ${has ? "can no longer" : "can now"}: ${label(key)}`),
       onError: fail,
       onSettled: () => setBusy(null),
     });
   };
-  const resetUser = (u: User) =>
+  const reset = () =>
     setUser.mutate({ id: u.id, data: { permissions: null } }, {
       onSuccess: (fresh) => apply(fresh, "Back to role defaults", u.fullName),
       onError: fail,
     });
 
-  const cell = "px-2 py-2 text-center";
   return (
-    <Panel
-      title={<span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-primary" />Who can do what</span>}
-      testId="panel-permissions"
-    >
-      <p className="px-5 -mt-1 mb-3 text-xs text-muted-foreground max-w-3xl">
-        Tick a box to allow an action. Role columns set the starting point for everyone in that role. A person's column changes only them, and anything that differs from their role is marked in amber.
-        The owner always has every permission. Safety rules still apply on top: nobody approves a loan they captured or accepts a document they uploaded.
-      </p>
-      <div className="overflow-x-auto pb-2">
-        <table className="w-full min-w-[760px] text-sm" data-testid="table-permissions">
-          <thead>
-            <tr className="text-[11px] uppercase tracking-wider text-muted-foreground">
-              <th className="text-left font-semibold px-5 py-2 w-[34%]">Action</th>
-              <th className={cn(cell, "font-semibold")} colSpan={3}>Role defaults</th>
-              <th className="w-3" />
-              <th className={cn(cell, "font-semibold text-left")} colSpan={people.length}>People</th>
-            </tr>
-            <tr className="border-b align-bottom">
-              <th />
-              {(["admin", "manager", "officer"] as const).map((r) => (
-                <th key={r} className={cn(cell, "text-xs font-semibold w-24")}>{ROLE_LABEL[r]}</th>
-              ))}
-              <th />
-              {people.map(({ u, p }) => {
-                const custom = p!.added.length + p!.removed.length;
-                return (
-                  <th key={u.id} className={cn(cell, "w-28 font-normal")} data-testid={`col-user-${u.id}`}>
-                    <div className="flex flex-col items-center gap-1">
-                      <span className="h-8 w-8 rounded-full bg-primary/10 text-primary grid place-items-center text-[11px] font-semibold">{initials(u.fullName)}</span>
-                      <span className="text-xs font-semibold leading-tight">{u.fullName.split(" ")[0]}</span>
-                      <span className="text-[10px] text-muted-foreground leading-tight">{ROLE_LABEL[u.role]}</span>
-                      <span className="text-[10px] font-num text-muted-foreground">{p!.permissions.length}/{data.catalog.length}</span>
-                      {custom > 0 && (
-                        <button data-testid={`button-reset-perms-${u.id}`} onClick={() => resetUser(u)} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100" title="Go back to what their role allows">
-                          <RotateCcw className="h-2.5 w-2.5" />{custom} custom
-                        </button>
-                      )}
-                    </div>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((g) => (
-              <Fragment key={g}>
-                <tr><td colSpan={5 + people.length} className="px-5 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-primary">{g}</td></tr>
-                {data.catalog.filter((p) => p.group === g).map((perm) => (
-                  <tr key={perm.key} className="border-b border-slate-100 hover:bg-slate-50/60" data-testid={`row-perm-${perm.key}`}>
-                    <td className="px-5 py-2">
-                      <div className="font-medium">{perm.label}</div>
-                      <div className="text-[11px] text-muted-foreground leading-snug">{perm.description}</div>
-                    </td>
-                    <td className={cell}><Box state="locked" /></td>
-                    {(["manager", "officer"] as const).map((r) => (
-                      <td key={r} className={cell}>
-                        <Box
-                          state={perm.ownerOnly ? "owner" : data.roles[r].includes(perm.key) ? "on" : "off"}
-                          busy={busy === `${r}:${perm.key}`}
-                          testId={`toggle-role-${r}-${perm.key}`}
-                          onClick={perm.ownerOnly ? undefined : () => toggleRole(r, perm.key)}
-                        />
-                      </td>
-                    ))}
-                    <td />
-                    {people.map(({ u, p }) => {
-                      const on = p!.permissions.includes(perm.key);
-                      const custom = p!.added.includes(perm.key) || p!.removed.includes(perm.key);
-                      return (
-                        <td key={u.id} className={cell}>
-                          <Box
-                            state={u.role === "admin" ? "locked" : perm.ownerOnly ? "owner" : on ? "on" : "off"}
-                            custom={custom}
-                            busy={busy === `${u.id}:${perm.key}`}
-                            testId={`toggle-user-${u.id}-${perm.key}`}
-                            onClick={u.role === "admin" || perm.ownerOnly ? undefined : () => toggleUser(u, p!.permissions, perm.key)}
-                          />
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
+    <Panel title={title} testId="panel-permissions">
+      <div className="px-5 -mt-1 mb-3 flex flex-wrap items-start justify-between gap-3">
+        <p className="text-xs text-muted-foreground max-w-2xl">
+          {owner
+            ? "The owner always has every permission."
+            : <>Tick a box to allow an action for {u.fullName} only. Anything that differs from what a {ROLE_LABEL[u.role].toLowerCase()} starts with is marked in amber.</>}
+          {" "}Safety rules still apply on top: nobody approves a loan they captured or accepts a document they uploaded.
+        </p>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="font-num text-muted-foreground" data-testid="text-perm-count">{current.length}/{data.catalog.length} allowed</span>
+          {custom > 0 && (
+            <Button size="sm" variant="outline" data-testid={`button-reset-perms-${u.id}`} onClick={reset} disabled={setUser.isPending} className="text-amber-700 border-amber-200 hover:bg-amber-50" title="Go back to what their role allows">
+              <RotateCcw className="h-3.5 w-3.5 mr-1" />Reset {custom} custom
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="pb-2" data-testid="table-permissions">
+        {groups.map((g) => (
+          <Fragment key={g}>
+            <div className="px-5 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-primary">{g}</div>
+            {data.catalog.filter((c) => c.group === g).map((perm) => {
+              const on = current.includes(perm.key);
+              const differs = !!p && (p.added.includes(perm.key) || p.removed.includes(perm.key));
+              const locked = owner || perm.ownerOnly;
+              return (
+                <div key={perm.key} className="flex items-center gap-4 px-5 py-2 border-b border-slate-100 hover:bg-slate-50/60" data-testid={`row-perm-${perm.key}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-medium text-sm">{perm.label}</div>
+                    <div className="text-[11px] text-muted-foreground leading-snug">{perm.description}</div>
+                  </div>
+                  <Box
+                    state={owner ? "locked" : perm.ownerOnly ? "owner" : on ? "on" : "off"}
+                    custom={differs}
+                    busy={busy === perm.key}
+                    testId={`toggle-user-${u.id}-${perm.key}`}
+                    onClick={locked || !p ? undefined : () => toggle(perm.key)}
+                  />
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
       </div>
       <div className="flex flex-wrap gap-4 px-5 py-3 border-t text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5"><Box state="on" small />Allowed</span>

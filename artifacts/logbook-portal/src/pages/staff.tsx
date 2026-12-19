@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { UserCog, Plus, KeyRound, Loader2 } from "lucide-react";
+import { UserCog, Plus, KeyRound, Loader2, ShieldCheck } from "lucide-react";
+import { Link } from "wouter";
 import { UserCog as UserCogIcon } from "lucide-react";
 import { useListUsers, useCreateUser, useUpdateUser, useResetUserPassword, type User, type StaffRole } from "@workspace/api-client-react";
 import { PageHeader, Panel, LoadingBlock, ErrorState, Field, NativeSelect, inputCls, useRefreshAll } from "@/components/kit";
@@ -9,12 +10,11 @@ import { useToast } from "@/hooks/use-toast";
 import { errMsg, useAuth, ROLE_LABEL } from "@/lib/auth";
 import { ago, initials, isEmail } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { PermissionsMatrix } from "@/components/permissions";
 
 const ROLE_HELP: Record<StaffRole, string> = {
   admin: "Everything, including staff logins and lending policy.",
-  manager: "Starts with the credit manager defaults below. You can change them per person afterwards.",
-  officer: "Starts with the loan officer defaults below. You can change them per person afterwards.",
+  manager: "Starts with the credit manager defaults. Change them for this person from the shield icon on their row.",
+  officer: "Starts with the loan officer defaults. Change them for this person from the shield icon on their row.",
 };
 
 function passwordProblem(p: string): string | null {
@@ -41,7 +41,6 @@ export default function Staff() {
           </div>
         )}
       </Panel>
-      {!isLoading && !isError && <div className="mt-5"><PermissionsMatrix staff={staff} /></div>}
       {borrowers.length > 0 && (
         <Panel title="Borrower portal logins" className="mt-5">
           <p className="px-5 -mt-1 mb-2 text-xs text-muted-foreground">Borrower logins are created from each borrower's page. You can disable one here.</p>
@@ -77,6 +76,13 @@ function UserRow({ u, self, onReset }: { u: User; self: boolean; onReset: () => 
           <NativeSelect testId={`select-role-${u.id}`} className="h-9 text-xs w-40" value={u.role} onChange={(v) => !self && patch({ role: v as StaffRole }, "Role changed")}>
             {(["admin", "manager", "officer"] as const).map((r) => <option key={r} value={r} disabled={self}>{ROLE_LABEL[r]}</option>)}
           </NativeSelect>
+        )}
+        {u.role !== "borrower" && (
+          <Button asChild size="sm" variant="outline" className="h-9 w-9 p-0" title={`Permissions for ${u.fullName}`}>
+            <Link href={`/staff/${u.id}/permissions`} data-testid={`link-permissions-${u.id}`} aria-label={`Permissions for ${u.fullName}`}>
+              <ShieldCheck className="h-4 w-4" />
+            </Link>
+          </Button>
         )}
         <Button size="sm" variant="outline" data-testid={`button-reset-${u.id}`} onClick={onReset} disabled={self} title={self ? "Use Change password for your own account" : undefined}><KeyRound className="h-3.5 w-3.5 mr-1" />Reset</Button>
         <Button size="sm" variant={u.active ? "ghost" : "outline"} data-testid={`button-toggle-${u.id}`} disabled={self || update.isPending} onClick={() => patch({ active: !u.active }, u.active ? "Login disabled" : "Login enabled")} className={u.active ? "text-rose-600 hover:text-rose-700 hover:bg-rose-50" : ""}>

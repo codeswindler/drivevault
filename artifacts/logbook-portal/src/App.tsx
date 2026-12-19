@@ -18,6 +18,7 @@ import Portal, { PortalPreview } from '@/pages/portal';
 import Reports from '@/pages/reports';
 import Audit from '@/pages/audit';
 import Staff from '@/pages/staff';
+import StaffPermissions from '@/pages/staff-permissions';
 import SettingsPage from '@/pages/settings';
 import Login from '@/pages/login';
 import Signup from '@/pages/signup';
@@ -70,6 +71,7 @@ function StaffApp() {
           <Route path="/payments" component={Payments} />
           {can("reports.view") && <Route path="/reports" component={Reports} />}
           {can("audit.view") && <Route path="/audit" component={Audit} />}
+          {can("staff.manage") && <Route path="/staff/:id/permissions" component={StaffPermissions} />}
           {can("staff.manage") && <Route path="/staff" component={Staff} />}
           {can("settings.manage") && <Route path="/settings" component={SettingsPage} />}
           <Route path="/account">{() => <Account />}</Route>
