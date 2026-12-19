@@ -2,8 +2,9 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Link } from "wouter";
-import { ArrowRight, Lock, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowRight, Lock, Loader2 } from "lucide-react";
 import { useLogin, getGetMeQueryKey } from "@workspace/api-client-react";
+import { BrandMark } from "@/components/brand-mark";
 import { Field, inputCls } from "@/components/kit";
 import { errMsg, forgetOtherQueries } from "@/lib/auth";
 
@@ -33,9 +34,7 @@ export default function Login() {
     <div className="min-h-[100dvh] grid lg:grid-cols-2">
       <div className="hidden lg:flex flex-col justify-between hero-vault text-parchment p-12">
         <div className="flex items-center gap-2.5">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 grid place-items-center text-white shadow-md shadow-blue-600/25">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+          <BrandMark className="h-10 w-10 shrink-0 rounded-xl shadow-md shadow-blue-600/25" />
           <div className="font-display text-xl font-bold">DriveVault</div>
         </div>
         <div>

@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { motion } from "framer-motion";
 import { LayoutGrid, Users, FileText, Car, Wallet, Menu, X, BarChart3, History, UserCog, Settings2, LogOut, KeyRound, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandMark } from "@/components/brand-mark";
 import { BackToTop } from "@/components/back-to-top";
 import { BorrowerChatWidget } from "@/components/chat";
 import { useGetMyPortal, getGetMyPortalQueryKey } from "@workspace/api-client-react";
@@ -13,11 +14,7 @@ import { useGetSettings, useGetDashboardSummary, getGetDashboardSummaryQueryKey 
 function Logo({ light }: { light?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="relative h-9 w-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 grid place-items-center text-white shadow-md shadow-blue-600/25">
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="M12 4v5M12 15v5M4 12h5M15 12h5" />
-        </svg>
-      </div>
+      <BrandMark className="h-9 w-9 shrink-0 rounded-xl shadow-md shadow-blue-600/25" />
       <div className="leading-none">
         <div className={cn("font-display text-lg font-bold tracking-tight", light ? "text-white" : "text-ink")}>DriveVault</div>
         <div className={cn("text-[9px] uppercase tracking-[0.22em] mt-1 font-medium", light ? "text-slate-400" : "text-muted-foreground")}>Logbook Finance · Nairobi</div>

@@ -1,0 +1,18 @@
+.dv-mark{display:block;overflow:visible}
+.dv-wheel,.dv-pulse{transform-box:view-box;transform-origin:24px 24px}
+.dv-frame{opacity:.28}
+.dv-pulse{opacity:0}
+.dv-wheel{transform:rotate(0)}
+@media (prefers-reduced-motion:no-preference){
+  .dv-anim .dv-wheel{animation:dv-spin 5.6s cubic-bezier(.65,0,.35,1) infinite}
+  .dv-anim .dv-bolt{animation:dv-bolt 5.6s cubic-bezier(.34,1.56,.64,1) infinite}
+  .dv-anim .dv-frame{animation:dv-frame 5.6s ease infinite}
+  .dv-anim .dv-pulse{animation:dv-pulse 5.6s ease-out infinite}
+  .dv-anim .dv-core{animation:dv-core 5.6s ease infinite}
+}
+/* 0-30% spin like a wheel rolling / vault dial turning; 32-40% bolts throw; 40-55% secured glow; 88-100% release */
+@keyframes dv-spin{0%{transform:rotate(0)}30%{transform:rotate(288deg)}100%{transform:rotate(288deg)}}
+@keyframes dv-bolt{0%,30%{transform:translateY(5px);opacity:0}40%,86%{transform:translateY(0);opacity:1}96%,100%{transform:translateY(5px);opacity:0}}
+@keyframes dv-frame{0%,38%{opacity:.28;stroke:#fff}44%{opacity:1;stroke:#6ee7b7}80%{opacity:.75;stroke:#6ee7b7}94%,100%{opacity:.28;stroke:#fff}}
+@keyframes dv-pulse{0%,40%{opacity:0;transform:scale(1)}42%{opacity:.9;transform:scale(1)}62%,100%{opacity:0;transform:scale(1.75)}}
+@keyframes dv-core{0%,40%{fill:#4f46e5}46%,84%{fill:#10b981}94%,100%{fill:#4f46e5}}

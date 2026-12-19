@@ -2,8 +2,9 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Car, Check, FileCheck2, Loader2, ShieldCheck, Target, UserRound, KeyRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Car, Check, FileCheck2, Loader2, Target, UserRound, KeyRound } from "lucide-react";
 import { useRegister, useGetSignupInfo, getGetMeQueryKey } from "@workspace/api-client-react";
+import { BrandMark } from "@/components/brand-mark";
 import { Field, inputCls } from "@/components/kit";
 import { errMsg, forgetOtherQueries } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -269,7 +270,7 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="min-h-[100dvh] grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="hidden lg:flex flex-col justify-between hero-vault text-parchment p-12">
         <div className="flex items-center gap-2.5">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 grid place-items-center text-white shadow-md shadow-blue-600/25"><ShieldCheck className="h-5 w-5" /></div>
+          <BrandMark className="h-10 w-10 shrink-0 rounded-xl shadow-md shadow-blue-600/25" />
           <div className="font-display text-xl font-bold">DriveVault</div>
         </div>
         <div>
